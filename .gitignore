@@ -7,3 +7,16 @@ __pycache__/
 *.pyc
 *.apk
 *.mp4
+
+# Material de apresentação e de vídeo (slides, roteiros, gravações): fica só no computador local
+marco-02/apresentacao/
+marco-03/apresentacao/
+marco-03/GUIA.md
+marco-03/documentacao/Presença*.pdf
+marco-04/apresentacao/
+marco-04/GUIA.md
+
+# Configuração de ferramentas de IA do editor
+.claude/
+AGENTS.md
+.impeccable/

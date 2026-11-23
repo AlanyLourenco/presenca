@@ -19,9 +19,6 @@ Uma segunda fronteira, já pronta e anterior a esta, fica em [`co2-ancora/`](co2
 [`co2-gateway/`](co2-gateway/): a âncora confere a contagem do rádio contra o CO₂ da sala,
 a defesa contra o conluio em massa. Ela é descrita no [`GUIA.md`](GUIA.md).
 
-> 📘 A apresentação completa, com fotos, testes e resultados, está em
-> [`apresentacao/apresentacao-marco-02.html`](apresentacao/apresentacao-marco-02.html)
-> (e em PDF, ao lado).
 
 ---
 

@@ -4,7 +4,7 @@ celular, atuador (comando + confirmacao), cadastro, relatorio, silencio com
 motivo, duas ancoras e LGPD.
 
 Rodam sem broker e, por padrao, com o banco em memoria. Os testes marcados
-`pg` usam o PostgreSQL/TimescaleDB de verdade (docker compose up -d banco) e
+`pg` usam o PostgreSQL/TimescaleDB de verdade (banco/banco.ps1, ou docker compose up -d banco) e
 sao pulados se ele nao estiver no ar.
 """
 import io
@@ -115,18 +115,32 @@ def enviar(s, dado, topico_nome="heartbeat", chave=None, sufixo=""):
     return saida.getvalue()
 
 
-def sensor(n, aluno=ALUNO_A, parado=False, nivel=0.8, carregando=False):
-    return {"eventType": "presenca.sensor.v1", "sensorId": f"{DEVICES[aluno]}#a1b2#{n}",
-            "aluno": aluno, "deviceId": DEVICES[aluno], "turma": TURMA,
-            "medidoEmMs": 1_763_600_000_000 + n * 5000,
-            "acelerometro": {"movimento": 0.002 if parado else 0.08, "amostras": 50, "parado": parado},
-            "bateria": {"nivel": nivel, "carregando": carregando}}
+def sensor(n, aluno=ALUNO_A, parado=False, nivel=0.8, carregando=False, hpa=None, lux=None, giro=None,
+           passos=None, ut=None):
+    d = {"eventType": "presenca.sensor.v1", "sensorId": f"{DEVICES[aluno]}#a1b2#{n}",
+         "aluno": aluno, "deviceId": DEVICES[aluno], "turma": TURMA,
+         "medidoEmMs": 1_763_600_000_000 + n * 5000,
+         "acelerometro": {"movimento": 0.002 if parado else 0.08, "amostras": 50, "parado": parado},
+         "bateria": {"nivel": nivel, "carregando": carregando}}
+    if hpa is not None:
+        d["barometro"] = {"hPa": hpa, "amostras": 5}
+    if lux is not None:
+        d["luz"] = {"lux": lux, "amostras": 5}
+    if giro is not None:
+        d["giroscopio"] = {"rotacao": giro, "amostras": 50}
+    if passos is not None:
+        d["passos"] = {"passos": passos, "porMinuto": passos * 12}
+    if ut is not None:
+        d["magnetometro"] = {"uT": ut, "amostras": 10}
+    return d
 
 
 # ---------------------------------------------------------------- contrato
 def test_mensagens_de_exemplo_respeitam_os_contratos():
     assert not list(schema("presenca.heartbeat.v3").iter_errors(hb(1)))
     assert not list(schema("presenca.sensor.v1").iter_errors(sensor(1)))
+    assert not list(schema("presenca.sensor.v1").iter_errors(sensor(1, hpa=931.2, lux=320, giro=0.4)))
+    assert not list(schema("presenca.sensor.v1").iter_errors(sensor(1, passos=8, ut=48.5)))
 
 
 def test_heartbeat_v3_abre_sessao_da_turma_e_da_aula(s):
@@ -318,7 +332,7 @@ def test_csv_abre_no_excel_em_portugues():
     linhas = relatorio.csv(rel).splitlines()
     assert linhas[0].split(";")[:3] == ["aula", "inicio", "aluno"]
     assert ";87,5;presente;100,2;" in linhas[1] or ";87,5;presente;100,3;" in linhas[1]
-    assert linhas[1].endswith(";não;80 %")
+    assert ";não;80 %;" in linhas[1]                      # sem sensores novos: colunas vazias
 
 
 # ---------------------------------------------------------------- 2 âncoras
@@ -337,8 +351,109 @@ def test_duas_ancoras_perto_de_qualquer_uma_e_dentro():
 
 
 def test_heartbeat_ouvindo_o_esp32_e_aceito_com_o_token_dele(s):
+    cfg2 = json.loads(json.dumps(CFG))
+    cfg2["sala"]["ancoras"]["anc-pc-2"] = [3, 0]
+    s.sala = Sala.de_config(cfg2)              # a ESP32 entra na sala
     saida = enviar(s, hb(1, rssi1=None, rssi2=-52.0))
     assert "RECUSADA" not in saida and s.sessoes[ALUNO_A].contagem["aceitos"] == 1
+
+
+def test_token_de_ancora_que_nao_e_da_sala_e_recusado(s):
+    """Ter o segredo nao basta: a ancora precisa estar na sala (anc-pc-2 ficou fora no Marco 4)."""
+    saida = enviar(s, hb(1, rssi1=None, rssi2=-52.0))
+    assert "ÂNCORA DESCONHECIDA" in saida
+
+
+# ---------------------------------------------------------------- inicio e fim da aula
+def test_quem_chega_atrasado_conta_desde_o_inicio_da_aula(s):
+    import time as _t
+    aula = f"demo-{int((_t.time() - 60) * 1000)}"     # aula de 120 s que comecou ha 60 s
+    for i in range(1, 4):
+        enviar(s, hb(i, aula=aula))
+    se = s.sessoes[ALUNO_A]
+    assert abs((se.log[0]["t"] - se.inicio) - 60) < 2      # inicio = 60 s antes da chegada
+    r = se.ultimo_resultado
+    assert r.agora >= 60                                    # o relogio da aula ja corria
+
+
+def test_quem_chega_no_inicio_comeca_no_primeiro_heartbeat(s):
+    import time as _t
+    aula = f"demo-{int(_t.time() * 1000)}"
+    enviar(s, hb(1, aula=aula))
+    se = s.sessoes[ALUNO_A]
+    assert abs(se.log[0]["t"] - se.inicio) < 2
+
+
+def test_celular_que_para_de_mandar_tem_a_aula_fechada_no_fim(s, banco):
+    for i in range(1, 6):
+        enviar(s, hb(i))
+    se = s.sessoes[ALUNO_A]
+    assert not se.encerrada
+    import time as _t
+    with redirect_stdout(io.StringIO()) as saida:
+        s._fechar_vencidas(_t.time() + 10_000)              # muito depois do fim da aula
+    assert "AULA FECHADA" in saida.getvalue()
+    assert se.encerrada
+    linha = banco.sessoes[se.id]
+    assert linha["aprovado"] is False and linha["encerrada_em"] is not None
+
+
+def test_aula_nova_fecha_a_anterior(s, banco):
+    for i in range(1, 4):
+        enviar(s, hb(i))
+    antiga = s.sessoes[ALUNO_A]
+    enviar(s, hb(4, aula="demo-1763600999999"))
+    assert antiga.encerrada and s.sessoes[ALUNO_A] is not antiga
+    assert banco.sessoes[antiga.id]["aprovado"] is not None
+
+
+# ---------------------------------------------------------------- sensores novos
+def test_giroscopio_barometro_e_luz_sao_gravados(s, banco):
+    enviar(s, sensor(1, hpa=931.25, lux=310, giro=0.42), "sensor")
+    x = banco.sensores[0]
+    assert x["pressao_hpa"] == 931.25 and x["luz_lux"] == 310 and x["rotacao"] == 0.42
+
+
+def test_relatorio_marca_outro_andar_pelo_barometro_e_celular_no_escuro():
+    import relatorio
+    linhas = [{"id": "s1", "aluno": ALUNO_A, "aula_id": AULA, "percentual": 90, "contagem": {}},
+              {"id": "s2", "aluno": ALUNO_B, "aula_id": AULA, "percentual": 90, "contagem": {}},
+              {"id": "s3", "aluno": "tok-00000003", "aula_id": AULA, "percentual": 90, "contagem": {}}]
+    sens = {"s1": {"n": 10, "sempre_parado": False, "pressao_hpa": 931.20, "luz_lux": 300},
+            "s2": {"n": 10, "sempre_parado": False, "pressao_hpa": 931.25, "luz_lux": 1},
+            "s3": {"n": 10, "sempre_parado": False, "pressao_hpa": 930.70, "luz_lux": 280}}
+    rel = relatorio.montar(TURMA, linhas, sens, 0)
+    por = {x["aluno"]: x for x in rel["aulas"][0]["alunos"]}
+    assert por["tok-00000003"]["andarDiferente"] is True        # 0,5 hPa abaixo: um andar acima
+    assert por[ALUNO_A]["andarDiferente"] is False
+    assert por[ALUNO_B]["noEscuro"] is True and por[ALUNO_A]["noEscuro"] is False
+    assert not list(schema("presenca.relatorio.v1").iter_errors(rel))
+    assert "andar_diferente" in relatorio.csv(rel).splitlines()[0]
+
+
+def test_passos_e_magnetometro_sao_gravados(s, banco):
+    enviar(s, sensor(1, passos=9, ut=47.3), "sensor")
+    x = banco.sensores[0]
+    assert x["passos"] == 9 and x["cadencia"] == 108 and x["campo_ut"] == 47.3
+    r = banco.resumo_sensores([next(iter(banco.sessoes))]) if banco.sessoes else {}
+    assert all(v["passos"] == 9 for v in r.values())
+
+
+def test_relatorio_marca_quem_andou_e_campo_magnetico_diferente():
+    import relatorio
+    linhas = [{"id": f"s{i}", "aluno": a, "aula_id": AULA, "percentual": 90, "contagem": {}}
+              for i, a in enumerate([ALUNO_A, ALUNO_B, "tok-00000003"])]
+    sens = {"s0": {"n": 10, "sempre_parado": False, "passos": 0, "cadencia_max": 0, "campo_ut": 45.0},
+            "s1": {"n": 10, "sempre_parado": False, "passos": 64, "cadencia_max": 110, "campo_ut": 47.0},
+            "s2": {"n": 10, "sempre_parado": False, "passos": 3, "cadencia_max": 36, "campo_ut": 71.0}}
+    rel = relatorio.montar(TURMA, linhas, sens, 0)
+    por = {x["aluno"]: x for x in rel["aulas"][0]["alunos"]}
+    assert por[ALUNO_B]["andou"] is True and por[ALUNO_A]["andou"] is False
+    assert por["tok-00000003"]["campoDiferente"] is True        # 24 µT longe da mediana (47)
+    assert por[ALUNO_A]["campoDiferente"] is False
+    assert not list(schema("presenca.relatorio.v1").iter_errors(rel))
+    cab = relatorio.csv(rel).splitlines()[0]
+    assert "passos" in cab and "campo_diferente" in cab
 
 
 def test_cadastro_no_topico_de_outro_aluno_e_recusado(s, banco):
@@ -372,8 +487,15 @@ def test_apagar_aluno_remove_tudo_dele_e_so_dele(s, banco):
     for i in range(1, 4):
         enviar(s, hb(i))
         enviar(s, hb(i, aluno=ALUNO_B))
-    s.esquecer_aluno(ALUNO_A)
+    n = s.esquecer_aluno(ALUNO_A)
     assert (f"{CFG['topico_cadastro']}/{ALUNO_A}", None, True) in s.cliente.publicados  # retido apagado
+    assert (f"{CFG['topico_estado']}/{ALUNO_A}", None, True) in s.cliente.publicados    # estado retido
+    assert n["recebidos.log"] > 0
+    s.log.flush()
+    with open(s.log.name, encoding="utf-8") as f:
+        texto = f.read()
+    assert ALUNO_A not in texto and ALUNO_B in texto            # o log perdeu so o dele
+    assert TURMA in s.turmas_sujas                              # relatorio republicado sem ele
     assert ALUNO_A not in s.sessoes
     assert all(e["aluno"] == ALUNO_B for e in banco.eventos)
     assert not any(k[0] == ALUNO_A for k in banco.ident)
@@ -389,7 +511,7 @@ def _pg():
     return b if b.online else None
 
 
-pg = pytest.mark.skipif(_pg() is None, reason="PostgreSQL do docker compose não está no ar")
+pg = pytest.mark.skipif(_pg() is None, reason="PostgreSQL fora do ar: ligue com banco/banco.ps1 (ou docker compose up -d banco)")
 
 
 @pg

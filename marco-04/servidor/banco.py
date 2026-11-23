@@ -242,8 +242,9 @@ class Banco:
     def sensor(self, s):
         self._gravar(
             "INSERT INTO sensores (recebido_em, aluno, turma, sensor_id, movimento, parado, "
-            "bateria, carregando, carga) VALUES (%(recebido_em)s, %(aluno)s, %(turma)s, "
-            "%(sensor_id)s, %(movimento)s, %(parado)s, %(bateria)s, %(carregando)s, %(carga)s)",
+            "bateria, carregando, rotacao, pressao_hpa, luz_lux, passos, cadencia, campo_ut, carga) VALUES (%(recebido_em)s, "
+            "%(aluno)s, %(turma)s, "
+            "%(sensor_id)s, %(movimento)s, %(parado)s, %(bateria)s, %(carregando)s, %(rotacao)s, %(pressao_hpa)s, %(luz_lux)s, %(passos)s, %(cadencia)s, %(campo_ut)s, %(carga)s)",
             {**s, "carga": Jsonb(s["carga"])})
 
     def recusa(self, recebido_em, topico, motivo, detalhe):
@@ -269,7 +270,7 @@ class Banco:
 
     def eventos_da_sessao(self, sessao):
         return self._ler(
-            "SELECT event_id, boot_id, sequencia, classificacao, t_linha, classe, carga "
+            "SELECT recebido_em, event_id, boot_id, sequencia, classificacao, t_linha, classe, carga "
             "FROM eventos WHERE sessao = %s ORDER BY recebido_em", (sessao,)) or []
 
     def sessoes_da_turma(self, turma, limite_aulas=20):
@@ -288,11 +289,36 @@ class Banco:
             return {}
         linhas = self._ler(
             "SELECT s.id AS sessao, bool_and(x.parado) AS sempre_parado, count(x.*) AS n, "
-            "  (array_agg(x.bateria ORDER BY x.recebido_em DESC))[1] AS bateria "
+            "  (array_agg(x.bateria ORDER BY x.recebido_em DESC))[1] AS bateria, "
+            "  avg(x.rotacao) AS rotacao, avg(x.pressao_hpa) AS pressao_hpa, "
+            "  avg(x.luz_lux) AS luz_lux, sum(x.passos) AS passos, max(x.cadencia) AS cadencia_max, "
+            "  avg(x.campo_ut) AS campo_ut "
             "FROM sessoes s JOIN sensores x ON x.aluno = s.aluno "
             "  AND x.recebido_em BETWEEN s.aberta_em AND coalesce(s.encerrada_em, now()) "
             "WHERE s.id = ANY(%s) GROUP BY s.id", (list(sessao_ids),)) or []
         return {l["sessao"]: l for l in linhas}
+
+    def turmas(self):
+        """Turmas com alguma aula registrada, da mais recente para a mais antiga."""
+        return self._ler(
+            "SELECT turma, count(DISTINCT aula_id) AS aulas, count(DISTINCT aluno) AS alunos, "
+            "  max(atualizada_em) AS ultima FROM sessoes WHERE turma IS NOT NULL "
+            "GROUP BY turma ORDER BY ultima DESC")
+
+    def turmas_do_aluno(self, aluno):
+        linhas = self._ler("SELECT DISTINCT turma FROM sessoes WHERE aluno = %s AND turma IS NOT NULL",
+                           (aluno,))
+        return None if linhas is None else [l["turma"] for l in linhas]
+
+    def recusas_recentes(self, limite=50):
+        return self._ler(
+            "SELECT recebido_em, topico, motivo, detalhe FROM recusas "
+            "ORDER BY recebido_em DESC LIMIT %s", (limite,))
+
+    def comandos_recentes(self, limite=30):
+        return self._ler(
+            "SELECT comando_id, aluno, turma, tipo, texto, de, enviado_em, confirmado_em, resultado "
+            "FROM comandos ORDER BY enviado_em DESC LIMIT %s", (limite,))
 
     def historico_aluno(self, aluno):
         return self._ler(
@@ -308,8 +334,9 @@ class Banco:
 
         def apagar(c):
             n = {}
-            for tabela in ("eventos", "sensores", "comandos", "sessoes", "identificacao", "alunos"):
-                n[tabela] = c.execute(f"DELETE FROM {tabela} WHERE aluno = %s", (aluno,)).rowcount
+            with c.transaction():              # tudo ou nada
+                for tabela in ("eventos", "sensores", "comandos", "sessoes", "identificacao", "alunos"):
+                    n[tabela] = c.execute(f"DELETE FROM {tabela} WHERE aluno = %s", (aluno,)).rowcount
             return n
         return self._na_leitura(apagar, limite=10)
 
@@ -399,9 +426,43 @@ class BancoMemoria:
             s = self.sessoes.get(sid)
             xs = [x for x in self.sensores if s and x["aluno"] == s["aluno"]]
             if xs:
+                def media(c):
+                    v = [x[c] for x in xs if x.get(c) is not None]
+                    return sum(v) / len(v) if v else None
+
+                def soma(c):
+                    v = [x[c] for x in xs if x.get(c) is not None]
+                    return sum(v) if v else None
+
+                def maior(c):
+                    v = [x[c] for x in xs if x.get(c) is not None]
+                    return max(v) if v else None
                 r[sid] = {"sempre_parado": all(x["parado"] for x in xs), "n": len(xs),
-                          "bateria": xs[-1]["bateria"]}
+                          "bateria": xs[-1]["bateria"], "rotacao": media("rotacao"),
+                          "pressao_hpa": media("pressao_hpa"), "luz_lux": media("luz_lux"),
+                          "passos": soma("passos"), "cadencia_max": maior("cadencia"),
+                          "campo_ut": media("campo_ut")}
         return r
+
+    def turmas(self):
+        por = {}
+        for s in self.sessoes.values():
+            if s.get("turma"):
+                d = por.setdefault(s["turma"], {"turma": s["turma"], "aulas": set(), "alunos": set(),
+                                                "ultima": s["atualizada_em"]})
+                d["aulas"].add(s.get("aula_id")); d["alunos"].add(s["aluno"])
+                d["ultima"] = max(d["ultima"], s["atualizada_em"])
+        return [{**d, "aulas": len(d["aulas"]), "alunos": len(d["alunos"])}
+                for d in sorted(por.values(), key=lambda d: d["ultima"], reverse=True)]
+
+    def turmas_do_aluno(self, aluno):
+        return sorted({s["turma"] for s in self.sessoes.values() if s["aluno"] == aluno and s.get("turma")})
+
+    def recusas_recentes(self, limite=50):
+        return list(reversed(self.recusas))[:limite]
+
+    def comandos_recentes(self, limite=30):
+        return list(reversed(list(self.comandos.values())))[:limite]
 
     def historico_aluno(self, aluno):
         return [s for s in self.sessoes.values() if s["aluno"] == aluno]
@@ -410,6 +471,7 @@ class BancoMemoria:
         n = {"eventos": sum(e["aluno"] == aluno for e in self.eventos)}
         self.eventos = [e for e in self.eventos if e["aluno"] != aluno]
         self.sensores = [x for x in self.sensores if x["aluno"] != aluno]
+        self.comandos = {k: v for k, v in self.comandos.items() if v.get("aluno") != aluno}
         self.sessoes = {k: v for k, v in self.sessoes.items() if v["aluno"] != aluno}
         self.ident = {k: v for k, v in self.ident.items() if k[0] != aluno}
         self.alunos.pop(aluno, None)

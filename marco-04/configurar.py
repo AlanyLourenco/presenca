@@ -18,6 +18,7 @@ Nenhum desses arquivos vai para o git (.gitignore).
 
 import json
 import os
+import secrets
 import shutil
 import sys
 
@@ -46,6 +47,13 @@ def main():
         if not ancoras.get(a):
             ancoras[a] = novo_segredo()
             print(f"Segredo novo para a âncora {a}.")
+    # Credencial do PAINEL WEB do professor: fica no servidor, nunca no aplicativo
+    # (requisito do Marco 4: "credenciais administrativas, fora do aplicativo").
+    painel = seg.setdefault("painel", {})
+    painel.setdefault("usuario", "professor")
+    if not painel.get("senha") or "COLE-AQUI" in painel["senha"]:
+        painel["senha"] = secrets.token_urlsafe(9)
+        print(f"Senha nova do painel web (usuário {painel['usuario']}): {painel['senha']}")
     with open(caminho, "w", encoding="utf-8") as f:
         json.dump(seg, f, indent=2, ensure_ascii=False)
         f.write("\n")

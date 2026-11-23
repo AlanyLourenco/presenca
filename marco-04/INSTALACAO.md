@@ -15,7 +15,11 @@ dentro da pasta `marco-04`.
 | Arduino IDE 2 (ou `arduino-cli`) | com o pacote "esp32" da Espressif | só para a extensão com ESP32 (não usada no Marco 4) |
 
 O **banco não exige instalação**: o script do passo 3 baixa um PostgreSQL portátil.
-Docker é opcional.
+Docker é opcional. Bibliotecas Python: `paho-mqtt 2`, `cryptography`, `jsonschema`, `psycopg 3`
+(`servidor/requirements.txt`); app: Expo SDK 57 / React Native (`app/package.json`).
+
+**Só quer instalar o app?** O APK pronto está em [`presenca-m4.apk`](presenca-m4.apk): pule para o
+fim do passo 4.
 
 ## 1. Broker MQTT (uma vez)
 
@@ -33,7 +37,8 @@ python configurar.py     # 2ª vez: gera o segredo de cada âncora, a chave do s
                          #         app\src\lib\segredos.ts e esp32-ancora\segredos.h
 ```
 
-Deve terminar sem nenhuma linha "ATENÇÃO". `segredos.json`, `servidor\chave-servidor.pem`,
+Na 1ª vez ele mostra a **senha do painel web** (usuário `professor`); ela fica em
+`segredos.json → painel`. Deve terminar sem nenhuma linha "ATENÇÃO". `segredos.json`, `servidor\chave-servidor.pem`,
 `app\src\lib\segredos.ts` e `esp32-ancora\segredos.h` **não vão para o git**.
 
 `python servidor\testar_rede.py` diz se a rede alcança o broker. A rede da faculdade bloqueia
@@ -64,7 +69,7 @@ docker compose --profile tudo up -d        # banco + servidor em contêiner
 Os dois jeitos usam a mesma porta (`55432`), usuário e senha (`presenca`/`presenca`): o
 servidor não muda nada. Não ligue os dois ao mesmo tempo.
 
-**Sem banco nenhum** (só para testar rápido): `python servidor.py --sem-banco` guarda em memória.
+**Sem banco nenhum** (só para testar rápido): `cd servidor ; python servidor.py --sem-banco` guarda em memória.
 
 ## 4. App do celular: gerar o APK a partir do código
 
@@ -110,18 +115,21 @@ Ligada numa tomada USB qualquer, ela pega a hora por NTP e começa a anunciar.
 .\desligar.ps1 -FicaBanco  # para os programas e deixa o banco ligado
 ```
 
-A janela do servidor deve mostrar `Conectado ao …emqxsl.com, porta 8084` e
-`Gravando em: PostgreSQL/TimescaleDB`. Relatório: http://127.0.0.1:8090/
+**Ordem de execução** (o `subir.ps1` já faz nessa ordem): banco → servidor → âncora → app no
+celular → painel no navegador. A janela do servidor deve mostrar `Conectado ao …emqxsl.com, porta 8084` e
+`Gravando em: PostgreSQL/TimescaleDB`. **Painel do professor:** http://127.0.0.1:8090/ (usuário
+`professor`, senha em `segredos.json → painel`).
 
 ## 7. Usar
 
 **Professor** (app → *Área do administrador*):
 
-1. Criar a turma → **Publicar**. O app mostra o código e o QR da turma.
+1. Criar a turma → **Publicar para os estudantes**. O app mostra o código e o QR da turma.
 2. **Calibrar a 1 m** cada âncora: fique a 1 m dela por 8 s.
 3. **Iniciar aula agora**. Na demonstração, a aula de 50 min dura 2 min.
-4. **Relatório**: percentual de cada aluno, **Exportar lista da turma (CSV)**, e os botões
-   **Vibrar / Chamar / Lanterna** por aluno.
+4. **No navegador, o painel** (http://127.0.0.1:8090/): relatório de cada aula, sensores,
+   **Vibrar / Chamar / Lanterna** por aluno, histórico, exportar CSV, imprimir em PDF e apagar os
+   dados de um aluno (LGPD). O app também tem a tela Relatório, com CSV.
 
 **Aluno** (app → *Entrar numa turma*): ler o QR ou digitar o código, informar nome e matrícula
 uma vez e ligar **Continuar contando com a tela apagada**.
@@ -138,8 +146,8 @@ python celulares.py --limpar --ws   # se sobrar cadastro simulado no broker
 ## 8. Conferir
 
 ```powershell
-cd servidor ; python -m pytest testes -q     # 81 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
-cd ..\app ; npm test                          # 38 pass
+cd servidor ; python -m pytest testes -q     # 97 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
+cd ..\app ; npm test                          # 41 pass
 ```
 
 ## Problemas comuns
@@ -151,6 +159,8 @@ cd ..\app ; npm test                          # 38 pass
 | servidor: "banco fora do ar" | rode `.\banco\banco.ps1`; o servidor continua e grava quando o banco voltar |
 | `banco.ps1`: "o banco não ligou" | veja `C:\presenca-pg\banco.log`; porta 55432 ocupada (o Docker ligado?) |
 | app: "Âncora não ouvida" | âncora transmitindo? Bluetooth e localização do celular ligados? |
+| app: "O celular não está vendo nenhum aparelho Bluetooth" com tudo permitido | feche o app (tire dos recentes) e abra de novo: na 1ª abertura, depois das permissões, a varredura só volta assim |
+| painel: "Usuário ou senha não conferem" | a senha está em `segredos.json → painel`; sem ela, rode `python configurar.py` |
 | servidor recusa tudo com TOKEN VENCIDO | relógio do notebook errado: Configurações → Hora → Sincronizar agora |
 | app para de mandar com a tela apagada | ligar **Continuar contando com a tela apagada** e tirar o app da economia de bateria do Android |
 | `gerar-apk.ps1` com erro estranho | apague `C:\presenca-m4\android` e rode de novo |

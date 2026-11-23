@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presença · painel do professor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --creme: #FBF4EC; --pessego: #F9E6D8; --lilas-fundo: #EFE7F6;
+    --lilas: #C9B8F0; --lilas-claro: #EDE4FB; --tinta: #1E1B18; --texto: #3A3531;
+    --apoio: #6F665F; --linha: rgba(60, 40, 30, .08);
+    --cartao: rgba(255, 255, 255, .62); --cartao-forte: rgba(255, 255, 255, .82);
+    --verde: #8FD19E; --laranja: #F2A65A; --coral: #F07C6C; --azul: #7FB2F0; --roxo: #B9A6F2;
+    --erro: #B9473A;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0; min-height: 100vh; font: 15px/1.5 Inter, system-ui, sans-serif; color: var(--texto);
+    background:
+      radial-gradient(70vw 70vw at -10% 110%, var(--pessego), transparent 60%),
+      radial-gradient(60vw 60vw at 110% -10%, var(--lilas-fundo), transparent 60%),
+      var(--creme);
+    background-attachment: fixed;
+  }
+  .esfera {
+    position: fixed; top: 70px; left: 50%; width: 320px; height: 320px; translate: -50% 0;
+    border-radius: 50%; filter: blur(38px); opacity: .7; pointer-events: none; z-index: 0;
+    background: radial-gradient(circle at 40% 40%, #E8D9FA, #C9B8F0 55%, #F4C9E6 75%, transparent 76%);
+    animation: respira 10s ease-in-out infinite;
+  }
+  @keyframes respira { 50% { transform: scale(1.07); } }
+  @media (prefers-reduced-motion: reduce) { .esfera { animation: none; } * { transition: none !important; } }
+
+  header {
+    position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
+    padding: 14px clamp(16px, 4vw, 40px); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    background: rgba(251, 244, 236, .55);
+  }
+  .redondo {
+    width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--cartao); border: 1px solid var(--linha); color: var(--tinta); cursor: pointer;
+    transition: background .3s; text-decoration: none;
+  }
+  .redondo:hover { background: var(--cartao-forte); }
+  nav { display: flex; gap: clamp(12px, 3vw, 32px); }
+  nav a { font-family: Newsreader, Georgia, serif; font-size: 20px; color: var(--apoio); text-decoration: none; }
+  nav a.ativo { color: var(--tinta); }
+  main { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px) 80px; }
+
+  .ola { text-align: center; padding: 200px 0 26px; }
+  h1, h2, h3 { font-family: Newsreader, Georgia, serif; font-weight: 400; color: var(--tinta); margin: 0; letter-spacing: -.01em; }
+  h1 { font-size: clamp(30px, 5vw, 42px); }
+  h2 { font-size: 26px; margin: 34px 0 14px; }
+  .sub { color: var(--apoio); margin: 8px 0 0; }
+
+  .faixa {
+    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; padding: 12px;
+    border-radius: 22px; background: rgba(255, 255, 255, .4); width: fit-content; margin: 0 auto 26px;
+  }
+  .pilula-status {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 16px;
+    background: var(--cartao); border: 1px solid var(--linha); font-size: 14px;
+  }
+  .ponto { width: 14px; height: 14px; border-radius: 50%; filter: blur(1.5px); flex: none; }
+  .ponto.verde { background: var(--verde); } .ponto.laranja { background: var(--laranja); }
+  .ponto.coral { background: var(--coral); } .ponto.azul { background: var(--azul); } .ponto.roxo { background: var(--roxo); }
+
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .cartao {
+    background: var(--cartao); border: 1px solid var(--linha); border-radius: 20px; padding: 18px 20px;
+    transition: background .3s, transform .3s;
+  }
+  a.cartao { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 26px; min-height: 140px; }
+  a.cartao:hover { background: var(--cartao-forte); transform: translateY(-2px); }
+  .cartao .nome { font-family: Newsreader, Georgia, serif; font-size: 22px; color: var(--tinta); }
+  .icone { width: 26px; height: 26px; stroke: #2B2622; stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .apoio { color: var(--apoio); font-size: 13px; }
+
+  .barra-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 18px 0 8px; }
+  .botao {
+    display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px;
+    border: 1px solid var(--lilas); background: var(--cartao); color: var(--tinta); font: 500 14px Inter, sans-serif;
+    cursor: pointer; text-decoration: none; transition: background .3s;
+  }
+  .botao:hover { background: var(--lilas-claro); }
+  .botao.principal { background: var(--lilas-claro); }
+  .botao.perigo { border-color: #E9B4AB; color: var(--erro); }
+  .botao.pequeno { padding: 6px 13px; font-size: 13px; }
+  .botao[disabled] { opacity: .5; cursor: default; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--linha); background: rgba(255,255,255,.45);
+          cursor: pointer; font-size: 13px; color: var(--texto); }
+  .chip.ativo { border-color: var(--lilas); background: var(--lilas-claro); color: var(--tinta); }
+
+  .aluno { display: grid; grid-template-columns: 76px 1fr; gap: 18px; align-items: start; margin-bottom: 12px; }
+  .anel { position: relative; width: 76px; height: 76px; }
+  .anel svg { width: 76px; height: 76px; transform: rotate(-90deg); }
+  .anel .valor { position: absolute; inset: 0; display: grid; place-items: center; font: 500 16px Newsreader, serif; color: var(--tinta); }
+  .anel .miolo { position: absolute; inset: 22px; border-radius: 50%; filter: blur(7px); opacity: .9; }
+  .linha-aluno { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+  .linha-aluno .nome { font-family: Newsreader, Georgia, serif; font-size: 21px; color: var(--tinta); }
+  .estado { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
+  .sensores { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
+  .sensor { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
+            background: rgba(255,255,255,.5); border: 1px solid var(--linha); font-size: 12.5px; color: var(--texto); }
+  .sensor .icone { width: 16px; height: 16px; }
+  .sensor.alerta { border-color: #F3C3A0; background: #FDF0E6; }
+  code { font: 12.5px ui-monospace, Consolas, monospace; color: var(--apoio); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; font-weight: 500; color: var(--apoio); padding: 8px 10px; border-bottom: 1px solid var(--linha); }
+  td { padding: 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  .tabela { overflow-x: auto; }
+
+  .aviso { position: fixed; left: 50%; bottom: 28px; translate: -50% 0; z-index: 10; max-width: calc(100% - 32px);
+           padding: 12px 22px; border-radius: 999px; background: var(--cartao-forte); border: 1px solid var(--lilas);
+           box-shadow: 0 10px 40px rgba(80, 60, 120, .12); opacity: 0; transition: opacity .4s; pointer-events: none; }
+  .aviso.ver { opacity: 1; }
+  .vazio { text-align: center; color: var(--apoio); padding: 30px; }
+
+  @media (max-width: 560px) {
+    .ola { padding-top: 160px; }
+    .aluno { grid-template-columns: 1fr; }
+    nav a { font-size: 17px; }
+  }
+  @media print {
+    header, .esfera, .barra-acoes .botao, .acoes, .aviso { display: none !important; }
+    body { background: #fff; }
+    .cartao { background: #fff; border-color: #ddd; break-inside: avoid; }
+    .ola { padding-top: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="esfera" aria-hidden="true"></div>
+<header>
+  <a class="redondo" href="#/" title="Visão geral" aria-label="Visão geral">
+    <svg class="icone" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="16" rx="2"/><path d="M3.5 9.5h17M8 2.5v4M16 2.5v4M8 13h2M12 13h2M16 13h0M8 16.5h2M12 16.5h2"/></svg>
+  </a>
+  <nav>
+    <a href="#/" id="nav-geral">Visão geral</a>
+    <a href="#/seguranca" id="nav-seg">Segurança</a>
+  </nav>
+  <form method="post" action="/sair" style="margin:0">
+    <button class="redondo" title="Sair" aria-label="Sair">
+      <svg class="icone" viewBox="0 0 24 24"><path d="M14 4.5h4.5a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H14M10 16.5 14.5 12 10 7.5M14.5 12H4"/></svg>
+    </button>
+  </form>
+</header>
+<main id="tela"></main>
+<div class="aviso" id="aviso" role="status" aria-live="polite"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICONES = {
+  turma: '<path d="M4 6.5h16M4 12h10M4 17.5h7"/><circle cx="18" cy="16" r="3"/>',
+  pessoa: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/>',
+  movimento: '<path d="M3 12h3l2.5-6 4 12 2.5-6H21"/>',
+  bateria: '<rect x="3" y="7.5" width="16" height="9" rx="2"/><path d="M21 10.5v3"/>',
+  giro: '<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4.5v4h-4"/>',
+  andar: '<path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5"/>',
+  luz: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  escudo: '<path d="M12 3 5 6v5.5c0 4.4 3 7.6 7 9.5 4-1.9 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>',
+  banco: '<ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
+};
+const icone = (n) => `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
+
+let atualizar = null;
+function aviso(texto) {
+  const a = $('#aviso'); a.textContent = texto; a.classList.add('ver');
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('ver'), 3800);
+}
+async function api(caminho, opcoes) {
+  const r = await fetch(caminho, { credentials: 'same-origin', ...opcoes });
+  if (r.status === 401) { location.href = '/entrar'; throw new Error('sem login'); }
+  const corpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(corpo.erro || `erro ${r.status}`);
+  return corpo;
+}
+const quando = (iso) => iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+const horaMs = (ms) => ms ? new Date(ms).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+function saudacao() {
+  const h = new Date().getHours();
+  return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
+}
+const ESTADO = { PRESENTE: ['verde', 'na sala'], AUSENCIA_TOLERADA: ['laranja', 'fora (dentro da tolerância)'], FORA: ['coral', 'fora'] };
+
+function anel(pct, cor) {
+  const r = 32, c = 2 * Math.PI * r, f = Math.max(0, Math.min(100, pct)) / 100;
+  return `<div class="anel"><div class="miolo" style="background:var(--${cor})"></div>
+    <svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="${r}" fill="none" stroke="rgba(60,40,30,.08)" stroke-width="3"/>
+    <circle cx="38" cy="38" r="${r}" fill="none" stroke="var(--${cor})" stroke-width="3" stroke-linecap="round"
+      stroke-dasharray="${c * f} ${c}"/></svg><div class="valor">${Math.round(pct)}%</div></div>`;
+}
+
+// ------------------------------------------------------------ visão geral
+async function telaGeral() {
+  const [saude, turmas] = await Promise.all([api('/api/saude'), api('/api/turmas').catch(() => null)]);
+  const ancoraOk = saude.ancorasMudas.length === 0;
+  const status = [
+    [saude.banco === 'online' ? 'verde' : 'coral', `Banco ${saude.banco === 'online' ? 'gravando' : 'fora do ar'}`],
+    [saude.broker ? 'verde' : 'coral', `Broker ${saude.broker ? 'conectado' : 'desconectado'}`],
+    [saude.filaBanco ? 'laranja' : 'azul', `Fila ${saude.filaBanco}`],
+    [ancoraOk ? 'roxo' : 'coral', ancoraOk ? `Âncora ${saude.ancoras.join(', ')}` : `Âncora muda: ${saude.ancorasMudas.join(', ')}`],
+    [saude.silenciosos.length ? 'laranja' : 'verde', saude.silenciosos.length ? `${saude.silenciosos.length} celular(es) em silêncio` : 'Nenhum silêncio'],
+  ];
+  const aberto = saude.sessoesAbertas;
+  $('#tela').innerHTML = `
+    <section class="ola">
+      <h1>${saudacao()}, professor!</h1>
+      <p class="sub">${aberto ? `Acompanhando ${aberto} aluno(s) em aula agora…` : 'Nenhuma aula em andamento.'}</p>
+    </section>
+    <div class="faixa">${status.map(([c, t]) => `<div class="pilula-status"><span class="ponto ${c}"></span>${esc(t)}</div>`).join('')}</div>
+    <h2>Turmas</h2>
+    ${turmas === null ? '<p class="vazio">Banco fora do ar: as turmas voltam quando ele voltar.</p>'
+      : turmas.length === 0 ? '<p class="vazio">Nenhuma aula registrada ainda. Crie a turma e inicie a aula pelo aplicativo.</p>'
+      : `<div class="grade">${turmas.map((t) => `
+        <a class="cartao" href="#/turma/${esc(t.turma)}">${icone('turma')}
+          <div><div class="nome">${esc(t.turma)}</div>
+          <div class="apoio">${t.aulas} aula(s) · ${t.alunos} aluno(s) · ${quando(t.ultima)}</div></div></a>`).join('')}
+        <a class="cartao" href="#/seguranca">${icone('escudo')}<div><div class="nome">Segurança</div>
+          <div class="apoio">mensagens recusadas e comandos enviados</div></div></a></div>`}`;
+}
+
+// ------------------------------------------------------------ turma
+let aulaEscolhida = {};
+async function telaTurma(turma) {
+  const rel = await api(`/api/turmas/${turma}/relatorio`);
+  const aulas = rel.aulas;
+  if (!aulas.length) { $('#tela').innerHTML = `<section class="ola"><h1>Turma ${esc(turma)}</h1><p class="sub">Sem aulas.</p></section>`; return; }
+  const id = aulaEscolhida[turma] && aulas.some((a) => a.aulaId === aulaEscolhida[turma]) ? aulaEscolhida[turma] : aulas[0].aulaId;
+  const aula = aulas.find((a) => a.aulaId === id);
+  const presentes = aula.alunos.filter((x) => x.aprovado).length;
+  $('#tela').innerHTML = `
+    <section class="ola" style="padding-top:150px">
+      <h1>Turma ${esc(turma)}</h1>
+      <p class="sub">${aula.emAndamento ? '<span class="ponto verde" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>aula em andamento' : `aula encerrada · ${presentes} de ${aula.alunos.length} com presença`}
+        · início ${horaMs(aula.inicioMs)}</p>
+    </section>
+    <div class="chips">${aulas.map((a) => `<button class="chip ${a.aulaId === id ? 'ativo' : ''}" data-aula="${esc(a.aulaId)}">${horaMs(a.inicioMs)}${a.emAndamento ? ' · ao vivo' : ''}</button>`).join('')}</div>
+    <div class="barra-acoes">
+      <a class="botao principal" href="/api/turmas/${esc(turma)}/relatorio.csv">Exportar lista (CSV)</a>
+      <button class="botao" onclick="window.print()">Imprimir / salvar em PDF</button>
+    </div>
+    ${aula.alunos.map((x) => cartaoAluno(x, aula.emAndamento)).join('')}
+    <p class="apoio" style="margin-top:18px">Resultado: presença quando o tempo na sala chega a 75 % da aula. Indícios dos sensores
+      (celular parado, outro andar, no escuro) não mudam o resultado: ficam para a revisão do professor.</p>`;
+  document.querySelectorAll('[data-aula]').forEach((b) => b.onclick = () => { aulaEscolhida[turma] = b.dataset.aula; telaTurma(turma); });
+  document.querySelectorAll('[data-cmd]').forEach((b) => b.onclick = () => comando(b.dataset.aluno, b.dataset.cmd, b));
+  document.querySelectorAll('[data-apagar]').forEach((b) => b.onclick = () => apagar(b.dataset.apagar, turma));
+}
+
+function cartaoAluno(x, aoVivo) {
+  const [cor, texto] = ESTADO[x.estado] || ['roxo', x.estado];
+  const resultado = x.aprovado === null ? 'em andamento' : x.aprovado ? 'presente' : 'falta';
+  const corAnel = x.aprovado === null ? cor : x.aprovado ? 'verde' : 'coral';
+  const s = [];
+  if (x.celularParado !== null) s.push([x.celularParado, 'movimento', x.celularParado ? 'celular parado a aula toda' : 'celular com alguém']);
+  if (x.rotacao !== null && x.rotacao !== undefined) s.push([false, 'giro', `giro ${x.rotacao.toFixed(2)} rad/s`]);
+  if (x.bateria !== null) s.push([x.bateria <= 0.15, 'bateria', `bateria ${Math.round(x.bateria * 100)} %`]);
+  if (x.pressaoHpa !== null && x.pressaoHpa !== undefined) s.push([x.andarDiferente === true, 'andar',
+    x.andarDiferente === null ? `${x.pressaoHpa.toFixed(1)} hPa` : x.andarDiferente ? 'outro andar (barômetro)' : 'mesmo andar da turma']);
+  if (x.passos !== null && x.passos !== undefined) s.push([x.andou === true, 'passos',
+    x.passos === 0 ? 'não andou' : `${x.passos} passos${x.cadenciaMax ? ` · até ${x.cadenciaMax}/min` : ''}`]);
+  if (x.campoUt !== null && x.campoUt !== undefined) s.push([x.campoDiferente === true, 'campo',
+    x.campoDiferente === null ? `${x.campoUt.toFixed(0)} µT` : x.campoDiferente ? 'outro lugar (magnetômetro)' : 'mesmo campo da turma']);
+  if (x.luzLux !== null && x.luzLux !== undefined) s.push([x.noEscuro === true, 'luz', x.noEscuro ? 'celular guardado (escuro)' : `${Math.round(x.luzLux)} lx`]);
+  return `<div class="cartao aluno">
+    ${anel(x.percentual, corAnel)}
+    <div>
+      <div class="linha-aluno">
+        <span class="nome">${esc(x.nome || 'sem nome')}</span>
+        <span class="estado"><span class="ponto ${cor}"></span>${esc(texto)} · <b style="font-weight:500">${resultado}</b></span>
+      </div>
+      <div class="apoio">${x.matricula ? `matrícula ${esc(x.matricula)} · ` : ''}<code>${esc(x.aluno)}</code> ·
+        ${Math.round(x.dentroS)} s na sala · ${x.mensagens} mensagens</div>
+      <div class="sensores">${s.map(([alerta, ic, t]) => `<span class="sensor ${alerta ? 'alerta' : ''}">${icone(ic)}${esc(t)}</span>`).join('') || '<span class="apoio">sem leituras de sensor</span>'}</div>
+      <div class="chips acoes">
+        ${['vibrar', 'chamar', 'lanterna'].map((c) => `<button class="botao pequeno" data-cmd="${c}" data-aluno="${esc(x.aluno)}" ${aoVivo ? '' : 'disabled title="só durante a aula"'}>${c[0].toUpperCase() + c.slice(1)}</button>`).join('')}
+        <a class="botao pequeno" href="#/aluno/${esc(x.aluno)}">Histórico</a>
+        <button class="botao pequeno perigo" data-apagar="${esc(x.aluno)}">Apagar dados (LGPD)</button>
+      </div>
+    </div></div>`;
+}
+
+async function comando(aluno, tipo, botao) {
+  botao.disabled = true;
+  try {
+    const r = await api(`/api/alunos/${aluno}/comando`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, texto: tipo === 'chamar' ? 'O professor está chamando você.' : undefined }) });
+    aviso(`Comando "${tipo}" enviado (${r.comandoId}). A confirmação aparece em Segurança.`);
+  } catch (e) { aviso(`Não foi: ${e.message}`); }
+  setTimeout(() => (botao.disabled = false), 1500);
+}
+
+async function apagar(aluno, turma) {
+  if (!confirm(`Apagar TODOS os dados de ${aluno}?\n\nEventos, sensores, aulas, nome e matrícula saem do banco, do log e do broker. Não dá para desfazer (LGPD, art. 18).`)) return;
+  try {
+    const r = await api(`/api/alunos/${aluno}`, { method: 'DELETE' });
+    const total = Object.values(r.linhas).reduce((a, b) => a + b, 0);
+    aviso(`Dados de ${aluno} apagados (${total} registros).`);
+    telaTurma(turma);
+  } catch (e) { aviso(`Não foi: ${e.message}`); }
+}
+
+// ------------------------------------------------------------ aluno
+async function telaAluno(aluno) {
+  const h = await api(`/api/alunos/${aluno}/historico`);
+  $('#tela').innerHTML = `
+    <section class="ola" style="padding-top:150px"><h1>Histórico</h1><p class="sub"><code>${esc(aluno)}</code></p></section>
+    ${h.length === 0 ? '<p class="vazio">Nenhuma aula registrada para este aluno.</p>' : `
+    <div class="cartao tabela"><table>
+      <tr><th>Turma</th><th>Aula</th><th>Início</th><th>Situação</th><th>%</th><th>Resultado</th></tr>
+      ${h.map((s) => `<tr><td>${esc(s.turma)}</td><td><code>${esc(s.aula_id)}</code></td><td>${quando(s.aberta_em)}</td>
+        <td>${esc((ESTADO[s.estado] || [, s.estado])[1])}</td><td>${s.percentual == null ? '—' : Math.round(s.percentual) + ' %'}</td>
+        <td>${s.aprovado == null ? 'em andamento' : s.aprovado ? 'presente' : 'falta'}</td></tr>`).join('')}
+    </table></div>`}`;
+}
+
+// ------------------------------------------------------------ segurança
+async function telaSeguranca() {
+  const [seg, banco] = await Promise.all([api('/api/seguranca'), api('/api/banco').catch(() => [])]);
+  const desde = Object.entries(seg.recusasDesdeQueLigou);
+  $('#tela').innerHTML = `
+    <section class="ola" style="padding-top:150px"><h1>Segurança</h1>
+      <p class="sub">${desde.length ? desde.map(([m, n]) => `${n}× ${esc(m)}`).join(' · ') + ' desde que o servidor ligou' : 'Nenhuma mensagem recusada desde que o servidor ligou.'}</p></section>
+    <h2>Mensagens recusadas</h2>
+    <div class="cartao tabela">${seg.recusas.length ? `<table><tr><th>Quando</th><th>Motivo</th><th>Detalhe</th></tr>
+      ${seg.recusas.map((r) => `<tr><td>${quando(r.recebido_em)}</td><td>${esc(r.motivo)}</td><td class="apoio">${esc(r.detalhe)}</td></tr>`).join('')}</table>`
+      : '<p class="vazio">Nada recusado.</p>'}</div>
+    <h2>Comandos enviados ao celular</h2>
+    <div class="cartao tabela">${seg.comandos.length ? `<table><tr><th>Enviado</th><th>Aluno</th><th>Tipo</th><th>Por</th><th>Resultado</th></tr>
+      ${seg.comandos.map((c) => `<tr><td>${quando(c.enviado_em)}</td><td><code>${esc(c.aluno)}</code></td><td>${esc(c.tipo)}</td>
+        <td>${esc(c.de)}</td><td>${c.resultado ? esc(c.resultado) : '<span class="apoio">sem confirmação</span>'}</td></tr>`).join('')}</table>`
+      : '<p class="vazio">Nenhum comando ainda.</p>'}</div>
+    <h2>Banco temporal</h2>
+    <div class="grade">${banco.map((b) => `<div class="cartao">${icone('banco')}<div class="nome" style="margin-top:14px">${esc(b.tabela)}</div>
+      <div class="apoio">${esc(b.pedacos)} pedaço(s) · ${esc(b.tamanho)}</div></div>`).join('')}</div>`;
+}
+
+// ------------------------------------------------------------ rotas
+async function rotear() {
+  clearInterval(atualizar);
+  const h = location.hash || '#/';
+  $('#nav-geral').classList.toggle('ativo', !h.startsWith('#/seguranca'));
+  $('#nav-seg').classList.toggle('ativo', h.startsWith('#/seguranca'));
+  let m, f;
+  if ((m = h.match(/^#\/turma\/([A-Z0-9]{6})$/))) f = () => telaTurma(m[1]);
+  else if ((m = h.match(/^#\/aluno\/(tok-[0-9a-f]{8})$/))) f = () => telaAluno(m[1]);
+  else if (h === '#/seguranca') f = telaSeguranca;
+  else f = telaGeral;
+  try { await f(); } catch (e) { if (e.message !== 'sem login') $('#tela').innerHTML = `<p class="vazio" style="padding-top:200px">${esc(e.message)}</p>`; }
+  window.scrollTo({ top: 0 });
+  // Atualiza sozinho a cada 5 s (sem mexer na rolagem)
+  atualizar = setInterval(() => { if (!document.hidden && !document.querySelector('[disabled][data-cmd]:focus')) f().catch(() => {}); }, 5000);
+}
+addEventListener('hashchange', rotear);
+rotear();
+</script>
+</body>
+</html>

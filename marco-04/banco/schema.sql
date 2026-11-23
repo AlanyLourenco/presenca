@@ -109,6 +109,15 @@ CREATE TABLE IF NOT EXISTS sensores (
 SELECT create_hypertable('sensores', 'recebido_em', chunk_time_interval => interval '1 day',
                          if_not_exists => TRUE);
 CREATE INDEX IF NOT EXISTS sensores_aluno ON sensores (aluno, recebido_em DESC);
+-- Marco 4, segunda leva de sensores: giroscópio, barômetro e luz ambiente.
+-- (ADD COLUMN de coluna anulável e sem padrão vale até em hypertable comprimida.)
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS rotacao     real;   -- rad/s, desvio do giroscópio
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS pressao_hpa real;   -- barômetro, média da janela
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS luz_lux     real;
+-- Terceira leva: contador de passos e magnetômetro.
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS passos      integer;  -- passos na janela de 5 s
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS cadencia    integer;  -- passos por minuto na janela
+ALTER TABLE sensores ADD COLUMN IF NOT EXISTS campo_ut    real;     -- campo magnético, média da janela   -- luz ambiente, média da janela
 
 CREATE TABLE IF NOT EXISTS recusas (
     recebido_em  timestamptz NOT NULL,

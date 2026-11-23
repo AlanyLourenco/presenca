@@ -36,6 +36,7 @@ No fim, cada celular simulado apaga o proprio cadastro retido (senao o
 import argparse
 import json
 import os
+import random
 import sys
 import threading
 import time
@@ -62,6 +63,9 @@ VERDE, AMARELO, CIANO, MAGENTA, CINZA, RESET = "\033[32m", "\033[33m", "\033[36m
 T = {n: f"{BASE}/{SALA}/{n}" for n in ("heartbeat", "sensor", "estado", "aviso", "comando", "comando-ack")}
 T_CADASTRO = f"{BASE}/cadastro"
 
+
+# Pressão e campo da sala: os colegas simulados estão na MESMA sala que o celular real.
+AMBIENTE = {"hpa": 925.0, "ut": 45.0}
 
 class Celular:
     def __init__(self, n, turma, aula, segredo, bateria_acaba=None):
@@ -109,6 +113,16 @@ class Celular:
             "medidoEmMs": int(time.time() * 1000),
             "acelerometro": {"movimento": 0.002 if parado else 0.06, "amostras": 50, "parado": parado},
             "bateria": {"nivel": round(nivel, 2), "carregando": False},
+            # Simulados: giroscopio acompanha o acelerometro; todos no mesmo andar
+            # (pressao perto de 925 hPa, a de Goiania); luz de sala iluminada.
+            "giroscopio": {"rotacao": 0.004 if parado else round(random.uniform(0.2, 0.6), 3), "amostras": 50},
+            "barometro": {"hPa": round(AMBIENTE["hpa"] + random.uniform(-0.05, 0.05), 2), "amostras": 5},
+            "luz": {"lux": round(random.uniform(250, 420)), "amostras": 5},
+            # Passos só quando entra ou sai (andou ~10 passos nos 5 s); fora da sala o
+            # campo magnético é outro (~62 µT contra ~45 µT na sala).
+            "passos": (lambda p: {"passos": p, "porMinuto": p * 12})(
+                random.randint(8, 12) if self.na_sala(t) != self.na_sala(max(t - 5, 0)) else 0),
+            "magnetometro": {"uT": round((AMBIENTE["ut"] if self.na_sala(t) else AMBIENTE["ut"] + 17) + random.uniform(-1, 1), 1), "amostras": 10},
         }
 
 
@@ -119,8 +133,11 @@ def main():
     ap.add_argument("--tempo", type=int, default=130, help="segundos (a aula de demonstração tem 120)")
     ap.add_argument("--bateria-acaba", type=int, default=None, help="o celular 1 para de mandar neste segundo")
     ap.add_argument("--ws", action="store_true")
+    ap.add_argument("--hpa", type=float, default=925.0, help="pressão da sala (a do celular real, se houver)")
+    ap.add_argument("--ut", type=float, default=45.0, help="campo magnético da sala (µT)")
     ap.add_argument("--limpar", action="store_true", help="só apaga cadastros simulados retidos")
     a = ap.parse_args()
+    AMBIENTE.update(hpa=a.hpa, ut=a.ut)
     if a.limpar:
         return limpar()
 

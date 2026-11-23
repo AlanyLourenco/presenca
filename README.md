@@ -19,6 +19,21 @@ Prof. Dr. Otávio Calaça Xavier
 |---|---|
 | Alany Gabrielly | 202105018 |
 
+## Para rodar o sistema
+
+O sistema completo e atual está em **[`marco-04/`](marco-04/README.md)**:
+
+| O quê | Onde |
+|---|---|
+| Visão geral e entregas do Marco 4 | [`marco-04/README.md`](marco-04/README.md) |
+| Instalação passo a passo (dependências, banco, credenciais de teste, ordem de execução) | [`marco-04/INSTALACAO.md`](marco-04/INSTALACAO.md) |
+| APK do aplicativo | [`marco-04/presenca-m4.apk`](marco-04/presenca-m4.apk) |
+| Manual técnico | [`marco-04/MANUAL-TECNICO.md`](marco-04/MANUAL-TECNICO.md) |
+| Testes automatizados (138) | [`marco-04/documentacao/testes.md`](marco-04/documentacao/testes.md) |
+| Relatório técnico (artigo ABNT) | [`marco-04/documentacao/artigo-presenca.pdf`](marco-04/documentacao/artigo-presenca.pdf) |
+
+As pastas dos marcos anteriores ficam como registro do processo.
+
 ## A ideia em uma frase
 
 A chamada consome de 3 a 5 horas-aula por semestre, mede um instante arbitrário em vez
@@ -97,19 +112,20 @@ maximizar a ubiquidade.
 | [`marco-02/`](marco-02/README.md) | Marco 2 — fronteira âncora ↔ gateway por MQTT: produtor ESP32, consumidor Python, contrato versionado, condições de falha e evidências em placa |
 | [`app/`](app/) | App do estudante no Expo Go, com três âncoras simuladas e trilateração no servidor |
 | [`prototipo-1/`](prototipo-1/README.md) | Primeiro protótipo com rádio de verdade: notebook anunciando por BLE e celular medindo RSSI |
-| [`marco-03/`](marco-03/README.md) | **Marco 3 — Segurança (versão atual)**: TLS, autenticação MQTT, assinatura por dispositivo, atuação autenticada, ataques testados e carga com até 200 celulares simulados |
+| [`marco-03/`](marco-03/README.md) | Marco 3 — Segurança: TLS, autenticação MQTT, assinatura por dispositivo, atuação autenticada, ataques testados e carga com até 200 celulares simulados |
+| [`marco-04/`](marco-04/README.md) | **Marco 4 — Sistema completo (versão atual)**: app com 7 sensores e atuador, painel web do professor, PostgreSQL + TimescaleDB, relatório, LGPD, testes de falha, instalação e artigo |
 
 ## Estado atual
 
-Concluído até o Marco 3, que é o sistema oficial:
+Concluído até o Marco 4, que é o sistema oficial:
 
 - [x] Análise e projeto (Atividades 01 e 02)
 - [x] Fronteira âncora ↔ gateway por MQTT com contrato versionado (Marco 2)
 - [x] Servidor de permanência: máquina de estados, tolerância, avisos e porcentagem da aula
-- [x] App do estudante e painel do professor (React Native / Expo)
 - [x] Âncora BLE real com token rotativo assinado (HMAC) e firmware ESP32
-- [x] Segurança de ponta a ponta: TLS, usuário por papel, Ed25519 em toda mensagem, atuação só com mensagem autêntica
-- [x] Ataques reproduzidos e recusados, com capturas em [`marco-03/documentacao/capturas/`](marco-03/documentacao/capturas/)
+- [x] Segurança de ponta a ponta: TLS, usuário por papel, Ed25519 em toda mensagem (Marco 3)
+- [x] App com sensores do celular e atuador, painel web do professor, banco temporal, relatório e LGPD (Marco 4)
+- [x] 138 testes automatizados e testes de falha com o sistema rodando (Marco 4)
 
 Limitação declarada: a validação foi feita com **uma** âncora física (o notebook). O servidor
 e o heartbeat já aceitam três âncoras; faltam as placas ESP32 e a malha ESP-NOW entre elas.

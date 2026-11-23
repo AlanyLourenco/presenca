@@ -4,10 +4,8 @@ O protótipo com rádio de verdade (notebook como âncora Bluetooth, celular do 
 o sinal, servidor de permanência) passou a ser o sistema oficial, a pedido do professor. O
 Marco 3 coloca nele **segurança de ponta a ponta**.
 
-> **Material de apoio:** slides em [`apresentacao/Marco3-Slides.pdf`](apresentacao/Marco3-Slides.pdf) ·
-> explicação completa com prints e trechos de código em
-> [`documentacao/Marco3-Seguranca.pdf`](documentacao/Marco3-Seguranca.pdf) ·
-> roteiro da demonstração em [`GUIA.md`](GUIA.md).
+> **Documentação:** explicação completa com prints e trechos de código em
+> [`documentacao/Marco3-Seguranca.pdf`](documentacao/Marco3-Seguranca.pdf).
 
 ![As quatro peças do sistema](documentacao/imagens/arquitetura.svg)
 
@@ -381,8 +379,6 @@ marco-03/
 ├── esp32-ancora/    a mesma âncora em Arduino (ESP32)
 ├── medicoes/        distancia.csv · ajustar_distancia.py
 ├── documentacao/    Marco3-Seguranca.pdf, figuras, prints e saídas capturadas
-├── apresentacao/    Marco3-Slides.pdf
-├── GUIA.md          roteiro da apresentação, comando por comando
 ├── configurar.py    gera os segredos locais
 ├── segredos.exemplo.json
 └── gerar-apk.ps1

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presença · entrar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --creme: #FBF4EC; --pessego: #F9E6D8; --lilas-fundo: #EFE7F6;
+    --lilas: #C9B8F0; --lilas-claro: #EDE4FB; --tinta: #1E1B18; --texto: #3A3531;
+    --apoio: #6F665F; --coral: #B9473A;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    font-family: Inter, system-ui, sans-serif; color: var(--texto);
+    background:
+      radial-gradient(60vw 60vw at 0% 100%, var(--pessego), transparent 60%),
+      radial-gradient(60vw 60vw at 100% 0%, var(--lilas-fundo), transparent 60%),
+      var(--creme);
+  }
+  .esfera {
+    position: fixed; top: 8vh; left: 50%; width: 300px; height: 300px; translate: -50% 0;
+    border-radius: 50%; filter: blur(34px); opacity: .85; pointer-events: none;
+    background: radial-gradient(circle at 40% 40%, #E8D9FA, #C9B8F0 55%, #F4C9E6 75%, transparent 76%);
+    animation: respira 9s ease-in-out infinite;
+  }
+  @keyframes respira { 50% { transform: scale(1.06); } }
+  @media (prefers-reduced-motion: reduce) { .esfera { animation: none; } }
+  main { position: relative; width: min(380px, 100%); text-align: center; }
+  h1 { font-family: Newsreader, Georgia, serif; font-weight: 400; font-size: 40px; color: var(--tinta);
+       margin: 150px 0 6px; letter-spacing: -.01em; }
+  p.sub { color: var(--apoio); margin: 0 0 28px; }
+  form { display: grid; gap: 12px; }
+  input {
+    width: 100%; padding: 14px 20px; border-radius: 999px; border: 1px solid var(--lilas);
+    background: rgba(255,255,255,.6); font: inherit; color: var(--tinta); outline: none;
+    transition: border-color .3s, background .3s;
+  }
+  input::placeholder { color: #A39A93; }
+  input:focus { background: rgba(255,255,255,.9); border-color: #A891E6; }
+  button {
+    margin-top: 6px; padding: 14px; border-radius: 999px; border: 1px solid var(--lilas);
+    background: var(--lilas-claro); color: var(--tinta); font: 500 15px Inter, sans-serif; cursor: pointer;
+    transition: background .3s;
+  }
+  button:hover { background: #E2D5FA; }
+  .erro { color: var(--coral); min-height: 1.4em; margin: 14px 0 0; font-size: 14px; }
+  footer { margin-top: 36px; color: var(--apoio); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="esfera" aria-hidden="true"></div>
+<main>
+  <h1>Presença</h1>
+  <p class="sub">Painel do professor</p>
+  <form method="post" action="/entrar">
+    <input name="usuario" placeholder="usuário" autocomplete="username" value="professor" required>
+    <input name="senha" type="password" placeholder="senha" autocomplete="current-password" required autofocus>
+    <button type="submit">Entrar</button>
+  </form>
+  <p class="erro" id="erro"></p>
+  <footer>A credencial do professor fica no servidor (segredos.json → painel), nunca no aplicativo.</footer>
+</main>
+<script>
+  const e = new URLSearchParams(location.search).get('erro');
+  if (e) document.getElementById('erro').textContent =
+    e === 'espera' ? 'Muitas tentativas. Espere um minuto.' : 'Usuário ou senha não conferem.';
+</script>
+</body>
+</html>

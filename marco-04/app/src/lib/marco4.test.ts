@@ -5,7 +5,7 @@ import { envelopar, publicaDe } from './assinatura.ts';
 import { conferirComando, montarComando, montarConfirmacao } from './comandos.ts';
 import { HISTERESE_DB } from './config.ts';
 import { abrirRelatorio, relatorioCsv, type Relatorio } from './relatorio.ts';
-import { montarSensor, ResumoMovimento } from './sensores.ts';
+import { montarSensor, ResumoEscalar, ResumoMovimento, ResumoPassos } from './sensores.ts';
 import { aulaEmAndamento, idDaAula, lerTurma, limiaresDa } from './turma.ts';
 
 const SERVIDOR = '33'.repeat(32);
@@ -157,4 +157,46 @@ test('CSV: ";" e vírgula decimal, e nome com ";" vai entre aspas', () => {
   const [cab, linha] = relatorioCsv(REL).trim().split('\n');
   assert.equal(cab.split(';')[0], 'aula');
   assert.equal(linha, 'demo-1;19/11/2026 19:00;tok-1234abcd;"Silva; Ana";1;presente;87,5;presente;100,3;5,0;24;não;80 %');
+});
+
+test('giroscópio, barômetro e luz: média da janela e campos no presenca.sensor.v1', () => {
+  const g = new ResumoEscalar();
+  g.vetor(0.3, 0.4, 0);            // |w| = 0,5 rad/s
+  g.vetor(0, 0, 0.1);
+  const b = new ResumoEscalar();
+  b.leitura(931.2); b.leitura(931.4); b.leitura(NaN);
+  const l = new ResumoEscalar();
+  assert.deepEqual(l.fechar(), null);
+  l.leitura(2); l.leitura(4);
+  const s = montarSensor({ aluno: 'tok-1234abcd', deviceId: 'cel-ab12', turma: 'ABC234' }, 'a1b2', 1, 0, null, null,
+    { giroscopio: g.fechar(3), barometro: b.fechar(2), luz: l.fechar(0) });
+  assert.deepEqual(s.giroscopio, { rotacao: 0.3, amostras: 2 });
+  assert.deepEqual(s.barometro, { hPa: 931.3, amostras: 2 });
+  assert.deepEqual(s.luz, { lux: 3, amostras: 2 });
+  assert.equal(g.fechar(), null);   // fechar recomeça a janela
+});
+
+test('sem os sensores novos, os campos vão null (contrato aceita)', () => {
+  const s = montarSensor({ aluno: 'tok-1234abcd', deviceId: 'cel-ab12', turma: 'ABC234' }, 'a1b2', 1, 0, null, null);
+  assert.equal(s.giroscopio, null);
+  assert.equal(s.barometro, null);
+  assert.equal(s.luz, null);
+});
+
+test('passos: conta só os da janela e calcula a cadência; magnetômetro vai em µT', () => {
+  const p = new ResumoPassos();
+  assert.equal(p.fechar(), null);                    // sem contador ainda
+  p.leitura(0);
+  p.fechar(Date.now());                               // começa a janela agora
+  p.leitura(30);                                      // 30 passos em 30 s = 60/min
+  const r = p.fechar(Date.now() + 30000);
+  assert.equal(r?.passos, 30);
+  assert.ok(r && r.porMinuto >= 59 && r.porMinuto <= 61);
+  assert.equal(p.fechar(Date.now() + 35000)?.passos, 0);   // parado: 0
+  const m = new ResumoEscalar();
+  m.vetor(30, 0, 40);                                 // |B| = 50 µT
+  const s = montarSensor({ aluno: 'tok-1234abcd', deviceId: 'cel-ab12', turma: 'ABC234' }, 'a1b2', 1, 0, null, null,
+    { passos: { passos: 12, porMinuto: 90 }, magnetometro: m.fechar(1) });
+  assert.deepEqual(s.passos, { passos: 12, porMinuto: 90 });
+  assert.deepEqual(s.magnetometro, { uT: 50, amostras: 1 });
 });

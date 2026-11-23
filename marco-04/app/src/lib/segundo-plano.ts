@@ -43,7 +43,10 @@ export async function ligarSegundoPlano(): Promise<EstadoSegundoPlano> {
     if (fundo.status !== 'granted') return 'sem-permissao';
     if (await Location.hasStartedLocationUpdatesAsync(TAREFA)) return 'ligado';
     await Location.startLocationUpdatesAsync(TAREFA, {
-      accuracy: Location.Accuracy.Lowest,       // não queremos a posição: só o relógio
+      // Não queremos a posição, só o relógio. Lowest = PRIORITY_PASSIVE no Android, que só
+      // entrega quando OUTRO app pede localização (o relógio pararia). Low = baixo consumo
+      // (rede/Wi-Fi), mas ativo: entrega no ritmo pedido.
+      accuracy: Location.Accuracy.Low,
       timeInterval: INTERVALO_HEARTBEAT_MS,
       distanceInterval: 0,
       pausesUpdatesAutomatically: false,

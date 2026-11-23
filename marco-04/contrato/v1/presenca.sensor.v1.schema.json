@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.sensor.v1.schema.json",
   "title": "presenca.sensor.v1",
-  "description": "Leitura dos sensores do celular do estudante (Marco 4), publicada a cada heartbeat (5 s) no tópico .../sensor, assinada pela chave do aparelho. Acelerômetro (IMU): variância do movimento — um celular parado a aula inteira é indício de aparelho emprestado/deixado na sala (mitigação prevista no projeto). Bateria: explica um silêncio (motivo 'bateria') sem adivinhar pelo RSSI.",
+  "description": "Leitura dos sensores do celular do estudante (Marco 4), publicada a cada heartbeat (5 s) no tópico .../sensor, assinada pela chave do aparelho. Acelerômetro e giroscópio (IMU): o celular se mexe ou está largado sobre a mesa — indício de aparelho emprestado/deixado na sala. Bateria: explica um silêncio (motivo 'bateria'). Barômetro: pressão do ar; comparada com a dos colegas da mesma aula, indica outro andar do prédio (o token repassado para quem está em outra sala). Luz ambiente: celular no escuro (bolso, mochila) ou sobre a mesa iluminada. Passos: contador de passos do celular (quantos na janela e a cadência por minuto) — quem anda no meio da aula saiu ou chegou. Magnetômetro: módulo do campo magnético; comparado com o dos colegas da mesma aula, indica outra sala. giroscopio, barometro, luz, passos e magnetometro são opcionais: nem todo celular tem todos, e o app antigo não os manda.",
   "type": "object",
   "required": [
     "eventType",
@@ -85,6 +85,123 @@
         },
         "carregando": {
           "type": "boolean"
+        }
+      }
+    },
+    "giroscopio": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Giroscópio: quanto o celular gira na janela de 5 s.",
+      "required": [
+        "rotacao",
+        "amostras"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "rotacao": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Média do módulo da velocidade angular, em rad/s. Perto de 0 = celular imóvel."
+        },
+        "amostras": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "barometro": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Barômetro: pressão do ar média na janela de 5 s.",
+      "required": [
+        "hPa",
+        "amostras"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hPa": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Pressão em hPa. 0,35 hPa a menos ≈ 3 m mais alto (um andar).",
+          "maximum": 1200
+        },
+        "amostras": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "luz": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Sensor de luz ambiente (só Android): iluminação média na janela de 5 s.",
+      "required": [
+        "lux",
+        "amostras"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "lux": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Iluminância em lux. Sala de aula ≈ 200–500 lx; bolso ou mochila < 5 lx."
+        },
+        "amostras": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "passos": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Contador de passos do celular: passos dados desde o heartbeat anterior e a cadência (passos por minuto).",
+      "required": [
+        "passos",
+        "porMinuto"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "passos": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "porMinuto": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 400
+        }
+      }
+    },
+    "magnetometro": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Magnetômetro: módulo médio do campo magnético (µT) na janela de 5 s.",
+      "required": [
+        "uT",
+        "amostras"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "uT": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2000
+        },
+        "amostras": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

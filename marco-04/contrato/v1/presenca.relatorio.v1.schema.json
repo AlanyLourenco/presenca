@@ -106,6 +106,78 @@
                 "ultimoContatoMs": {
                   "type": "integer",
                   "minimum": 0
+                },
+                "rotacao": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Giroscópio: rotação média na aula (rad/s)."
+                },
+                "pressaoHpa": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Barômetro: pressão média na aula (hPa)."
+                },
+                "andarDiferente": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Pressão longe da mediana da turma nesta aula (> 0,35 hPa ≈ um andar): indício de que o celular não estava no mesmo andar da sala. null sem barômetro ou com menos de 2 celulares com barômetro."
+                },
+                "luzLux": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "Luz ambiente média na aula (lux)."
+                },
+                "noEscuro": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Luz média abaixo de 5 lx: celular guardado (bolso, mochila)."
+                },
+                "passos": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "passos dados durante a aula"
+                },
+                "cadenciaMax": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "maior cadência (passos por minuto) numa janela de 5 s"
+                },
+                "andou": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "andou durante a aula (20 passos ou mais)"
+                },
+                "campoUt": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "campo magnético médio (µT)"
+                },
+                "campoDiferente": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "campo magnético longe da mediana da turma na aula (mais de 10 µT): outro lugar"
                 }
               }
             }

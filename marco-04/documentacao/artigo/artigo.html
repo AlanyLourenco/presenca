@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Presença: artigo</title>
+<style>
+  @page {
+    size: A4;
+    margin: 3cm 2cm 2cm 3cm;
+    @top-right { content: counter(page); font: 10pt "Times New Roman", serif; vertical-align: bottom; padding-bottom: 0.5cm; }
+  }
+  @page :first { @top-right { content: none; } }
+  html { font-family: "Times New Roman", Times, serif; font-size: 12pt; color: #000; background: #fff; }
+  body { margin: 0; line-height: 1.5; }
+  p { margin: 0; text-indent: 1.25cm; text-align: justify; hyphens: auto; }
+  h1.titulo { font-size: 14pt; text-align: center; text-transform: uppercase; margin: 0 0 6pt; line-height: 1.3; }
+  .subtitulo { text-align: center; font-size: 12pt; margin-bottom: 18pt; }
+  .autoria { text-align: right; line-height: 1.2; margin-bottom: 18pt; font-size: 12pt; }
+  .autoria small { font-size: 10pt; }
+  .resumo { line-height: 1.0; text-align: justify; margin-bottom: 12pt; }
+  .resumo p { text-indent: 0; }
+  .resumo .rot { font-weight: bold; text-transform: uppercase; text-align: center; margin: 6pt 0; text-indent: 0; }
+  .chaves { margin-top: 6pt; }
+  h2 { font-size: 12pt; text-transform: uppercase; font-weight: bold; margin: 18pt 0 12pt; break-after: avoid; }
+  h3 { font-size: 12pt; font-weight: bold; margin: 12pt 0 6pt; break-after: avoid; }
+  figure, .tab { margin: 12pt 0; break-inside: avoid; text-align: center; }
+  .leg { font-size: 10pt; line-height: 1.2; text-align: center; margin-bottom: 4pt; }
+  .fonte { font-size: 10pt; line-height: 1.2; text-align: left; margin-top: 4pt; }
+  table { border-collapse: collapse; width: 100%; font-size: 10pt; line-height: 1.2; text-align: left; }
+  th, td { border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 3pt 5pt; vertical-align: top; }
+  th { font-weight: bold; }
+  td.n { text-align: right; white-space: nowrap; }
+  code { font-family: "Courier New", monospace; font-size: 10.5pt; }
+  .cit { margin: 12pt 0 12pt 4cm; font-size: 10pt; line-height: 1.0; text-align: justify; }
+  ol.refs { list-style: none; padding: 0; line-height: 1.0; }
+  ol.refs li { margin-bottom: 12pt; text-align: left; }
+  ul.lista { margin: 4pt 0 4pt 1.25cm; padding-left: 0.6cm; text-align: justify; }
+  ul.lista li { margin-bottom: 2pt; }
+  svg text { font-family: "Times New Roman", serif; }
+</style>
+</head>
+<body>
+
+<h1 class="titulo">Presença: medição da permanência do estudante em sala de aula com âncoras Bluetooth, celular e servidor de eventos</h1>
+<div class="subtitulo">Presence: measuring student permanence in the classroom with Bluetooth anchors, smartphone and an event server</div>
+
+<div class="autoria">
+  Alany Gabrielly<sup>1</sup><br>
+  <small><sup>1</sup> Graduanda, Instituto de Informática, Universidade Federal de Goiás (UFG), Goiânia, GO. Matrícula 202105018.<br>
+  Trabalho da disciplina INF0483 – Software para Sistemas Ubíquos, Prof. Dr. Otávio Calaça Xavier, 2026.</small>
+</div>
+
+<div class="resumo">
+  <p class="rot">Resumo</p>
+  <p>A chamada em sala de aula consome tempo de aula, mede um único instante e é facilmente fraudada. Este trabalho
+  apresenta o Presença, um sistema ubíquo que substitui a presença binária pela <b>permanência</b>: o tempo
+  acumulado pelo estudante dentro da sala ao longo de toda a aula. Uma âncora Bluetooth Low Energy anuncia um token
+  que muda a cada 12 s; o celular do estudante mede o sinal da âncora, lê sete sensores (acelerômetro, giroscópio,
+  contador de passos, barômetro, magnetômetro, luz ambiente e bateria) e envia, a cada 5 s, mensagens assinadas com Ed25519 a um broker MQTT com TLS; um
+  servidor confere identidade, token e contrato, recalcula a permanência sobre o log de eventos, devolve estado e
+  avisos ao celular, aceita comandos do professor (vibrar, chamar, lanterna) e grava tudo em PostgreSQL com
+  TimescaleDB. Um painel web com autenticação entrega ao professor relatório, histórico, exportação e eliminação de
+  dados conforme a LGPD. O desenvolvimento ocorreu em quatro etapas, da concepção à integração. A avaliação combinou
+  138 testes automatizados, testes ao vivo pelo broker real com um celular e celulares simulados e falhas provocadas
+  (servidor derrubado, banco congelado, celular sem rede). O sistema recuperou aulas interrompidas com resultado
+  idêntico ao da execução sem falha e não recusou mensagens com o banco travado, depois da correção de dois defeitos
+  achados pelo próprio teste ao vivo. Discutem-se os limites: uma única âncora, sem trilateração; relay do token;
+  sensores como indício, e não prova.</p>
+  <p class="chaves"><b>Palavras-chave:</b> computação ubíqua; frequência escolar; Bluetooth Low Energy; MQTT; sensores de smartphone.</p>
+
+  <p class="rot" style="margin-top:12pt">Abstract</p>
+  <p>Classroom roll call consumes class time, measures a single instant and is easily defrauded. This paper presents
+  Presença, a ubiquitous system that replaces binary presence with <b>permanence</b>: the time a student accumulates
+  inside the room during the whole class. A Bluetooth Low Energy anchor broadcasts a token renewed every 12 s; the
+  student's phone measures the anchor signal, reads seven sensors (accelerometer, gyroscope, step counter, barometer,
+  magnetometer, ambient light and battery) and sends, every 5 s, Ed25519-signed messages to a TLS MQTT broker; a server checks identity, token and
+  contract, recomputes permanence over the event log, returns state and warnings, accepts teacher commands and stores
+  everything in PostgreSQL with TimescaleDB. An authenticated web panel provides reports, history, export and data
+  erasure under Brazil's LGPD. Evaluation combined 138 automated tests, live tests over the real broker and injected
+  failures; interrupted classes were recovered with results identical to uninterrupted runs.</p>
+  <p class="chaves"><b>Keywords:</b> ubiquitous computing; class attendance; Bluetooth Low Energy; MQTT; smartphone sensors.</p>
+</div>
+
+<h2>1 Introdução</h2>
+<p>O registro de frequência é obrigatório no ensino superior brasileiro, e a forma mais comum de fazê-lo continua
+sendo a chamada nominal ou a lista assinada. As duas consomem minutos de cada aula (em uma turma de 50 estudantes,
+de 3 a 5 horas-aula por semestre), medem a presença em um instante arbitrário, e não ao longo da aula, e são
+trivialmente fraudáveis: basta responder ou assinar pelo colega. Um estudante que assina a lista e sai em seguida
+recebe a mesma presença de quem assistiu à aula inteira.</p>
+<p>A computação ubíqua propõe que a tecnologia desapareça no ambiente e trabalhe sem exigir atenção
+(WEISER, 1991). Aplicada à frequência, essa visão sugere que ninguém precise executar a chamada: o ambiente percebe
+quem está na sala e por quanto tempo, e o professor recebe a lista pronta. O problema muda de natureza: deixa de
+ser registrar uma presença e passa a ser <b>medir uma permanência</b>, isto é, o tempo acumulado dentro da sala
+durante a janela da aula, com regras explícitas para saídas curtas, atrasos e retornos.</p>
+<p>Este artigo descreve o Presença, desenvolvido ao longo da disciplina Software para Sistemas Ubíquos, e tem três
+objetivos: (i) apresentar a arquitetura final, em que âncora, celular, broker, servidor, banco e painel formam um
+fluxo completo com decisão e resposta; (ii) registrar o processo de quatro etapas que levou do modelo conceitual ao
+sistema integrado, incluindo as decisões revistas a partir do retorno do professor; e (iii) avaliar o sistema com
+testes automatizados, testes ao vivo e falhas provocadas, declarando os limites que permanecem.</p>
+<p>O texto está organizado assim: a seção 2 traz a fundamentação e os trabalhos relacionados; a seção 3, o processo
+de desenvolvimento; a seção 4, a arquitetura; a seção 5, a implementação; a seção 6, a metodologia de avaliação; a
+seção 7, os resultados e a discussão; a seção 8, as limitações, as contribuições e o uso de IA; e a seção 9, a
+conclusão.</p>
+
+<h2>2 Fundamentação teórica e trabalhos relacionados</h2>
+<h3>2.1 Computação ubíqua e sensibilidade ao contexto</h3>
+<p>Weiser (1991) descreve computadores que se integram ao ambiente a ponto de não serem notados, e Weiser e Brown
+(1996) chamam de tecnologia calma aquela que transita entre a periferia e o centro da atenção apenas quando necessário.
+Satyanarayanan (2001) identifica como desafios centrais da computação pervasiva o uso eficaz de espaços inteligentes,
+a invisibilidade, a escalabilidade localizada e a adaptação às condições do ambiente. No Presença, a periferia é o
+estado normal (o estudante na sala não recebe nada) e o centro é acionado por uma <b>mudança de contexto</b>: ao sair
+e se aproximar do limite de ausência, o estudante é avisado; ao voltar, o sistema o requalifica. É essa notificação
+que fecha o laço entre o mundo físico (a posição do estudante) e o software.</p>
+
+<h3>2.2 Localização em ambientes internos com Bluetooth Low Energy</h3>
+<p>O GPS não resolve a localização dentro de prédios, onde o erro é de dezenas de metros e o sinal frequentemente
+não é obtido. Zafari, Gkelias e Leung (2019) revisam as técnicas de localização interna e apontam o Bluetooth Low
+Energy (BLE) como opção de baixo custo e baixo consumo, cujo principal obstáculo é a variabilidade do indicador de
+intensidade do sinal recebido (RSSI), afetado por corpo, bolso, orientação e multipercurso. Faragher e Harle (2015)
+mostram que, com faróis BLE, é possível obter localização em nível de sala, desde que se filtre o ruído do RSSI. Por
+isso o Presença não converte RSSI em metros: decide "perto/longe" com um limiar calibrado no próprio local, a 1 m da
+âncora, com histerese e filtro por janela de amostras, e só tentaria trilateração com três ou mais âncoras.</p>
+
+<h3>2.3 Mensageria para Internet das Coisas e segurança</h3>
+<p>O MQTT é um protocolo de publicação e assinatura sobre TCP, com um intermediário (broker), níveis de qualidade
+de serviço e mensagens retidas (OASIS, 2019). O padrão não exige criptografia nem autenticação; elas vêm do
+transporte (TLS 1.3, RESCORLA, 2018) e da configuração do broker. Como a senha do aplicativo fica dentro do pacote
+instalável, ela distingue apenas quem é do sistema; para distinguir um estudante de outro, cada mensagem precisa ser
+assinada pela chave de quem a produziu. O Presença usa Ed25519, assinatura de curva elíptica rápida e com chaves
+curtas (BERNSTEIN <i>et al.</i>, 2012). Para provar que o celular está perto da âncora naquele momento, a âncora anuncia
+um código derivado por HMAC (KRAWCZYK; BELLARE; CANETTI, 1997) de um segredo e da janela de tempo atual, no mesmo
+espírito das senhas de uso único baseadas em tempo (M'RAIHI <i>et al.</i>, 2011).</p>
+
+<h3>2.4 Sensores do smartphone e proteção de dados</h3>
+<p>Os celulares trazem acelerômetro, giroscópio, barômetro e sensor de luz. O barômetro é usado na literatura para
+estimar o andar, mas Muralidharan <i>et al.</i> (2014) mostram que a pressão absoluta medida por aparelhos diferentes
+varia o bastante para impedir comparações diretas e que a variação relativa é mais confiável. Por isso o Presença
+compara a pressão de cada celular com a <b>mediana da turma</b> na mesma aula, e trata o resultado como indício.
+Quanto aos dados pessoais, a Lei Geral de Proteção de Dados (BRASIL, 2018) exige finalidade, minimização, segurança e
+o direito de eliminação, que orientaram o modelo de dados.</p>
+
+<h3>2.5 Trabalhos relacionados</h3>
+<p>Soluções de frequência por QR Code projetado na sala reduzem o tempo da chamada, mas continuam medindo um
+instante e permitem repassar a imagem do código. Sistemas por Wi-Fi (registro de associação ao ponto de acesso)
+dispensam aplicativo, mas dependem da TI institucional e não distinguem salas vizinhas. Abordagens com o celular do
+professor varrendo os dos alunos esbarram em limites de varredura e de bateria do aparelho do professor. O Presença
+se diferencia por três escolhas: medir o tempo acumulado, e não um instante; fazer da âncora um farol que só
+transmite, sem conhecer a identidade de ninguém; e calcular a permanência retroativamente sobre o log, o que torna o
+resultado reprodutível e auditável.</p>
+
+<h2>3 Processo de desenvolvimento</h2>
+<p>O projeto seguiu os marcos da disciplina. Cada etapa terminou com uma entrega avaliada, e o retorno do professor
+alimentou a etapa seguinte. O Quadro 1 resume o processo.</p>
+
+<div class="tab">
+<div class="leg">Quadro 1 – Etapas do desenvolvimento</div>
+<table>
+<tr><th style="width:17%">Etapa</th><th style="width:43%">O que foi feito</th><th>O que mudou a partir do retorno</th></tr>
+<tr><td>Concepção (Atividades 01 e 02)</td><td>Análise do cenário: atores, contexto, eventos, estados, regra de permanência,
+falhas; distribuição de responsabilidades entre borda, servidor e nuvem; alternativas rejeitadas (MAC como identidade, GPS,
+QR a cada aula, limiar em metros, zerar o acumulador ao sair)</td><td>Um limite único de ausência por sessão (15 min), em vez
+de dois limites para a mesma grandeza; carimbo de tempo autoritativo na borda</td></tr>
+<tr><td>Marco 2 – fronteira de comunicação</td><td>Aparelho simulado (ESP32 no Wokwi, potenciômetros no lugar do RSSI das três
+âncoras) e servidor Python ligados por MQTT; regra de permanência como função pura; 34 testes; segunda fronteira com sensor
+de CO₂</td><td>Pedido de rádio real: o protótipo com o notebook como âncora BLE e o celular como medidor passou a ser o
+sistema oficial</td></tr>
+<tr><td>Marco 3 – segurança</td><td>Broker EMQX Cloud com TLS obrigatório e usuário por papel; envelope assinado com Ed25519 em toda
+mensagem; token HMAC da âncora em janelas de 12 s; atuação (vibrar, notificar) só com mensagem autêntica; ataques
+reproduzidos e recusados; teste de carga</td><td>Heartbeat de 5 s; ler sensores do celular e enviá-los ao broker; atuador
+comandado; segundo plano; administração web separada; PostgreSQL temporal e relacional; LGPD; testes unitários e
+funcionais; manuais; 2 celulares</td></tr>
+<tr><td>Marco 4 – sistema completo</td><td>Fluxo de ponta a ponta com o celular real e celulares simulados; 7 sensores; comandos
+com confirmação assinada; banco PostgreSQL + TimescaleDB com recuperação; painel web com login; testes de falha; documentação
+de implantação</td><td>(retorno previsto para 27/11/2026)</td></tr>
+</table>
+<div class="fonte">Fonte: elaborado pela autora (2026).</div>
+</div>
+
+<p>Duas decisões de escopo merecem registro. A primeira: o professor sugeriu duas âncoras, e o Marco 4 usa
+<b>uma</b>, o notebook. O protocolo e a regra aceitam várias (cada uma com o seu limiar, com teste automatizado), e
+a mesma âncora para ESP32 está pronta como extensão, mas com uma placa de que não se dispunha o risco para a
+demonstração seria maior que o ganho, já que duas âncoras ainda não permitem trilateração. A segunda: o celular de
+verdade divide a demonstração com celulares <b>simulados</b>, que usam o mesmo broker, a mesma assinatura e a mesma
+aula, o que permitiu testar dois aparelhos e carga sem um segundo telefone.</p>
+
+<h2>4 Arquitetura proposta</h2>
+<p>A Figura 1 mostra os componentes e o fluxo. Há dois produtores de dados (a âncora, que produz o token, e o
+celular, que produz sinal e sensores), um intermediário (o broker MQTT) e um consumidor que decide e responde (o
+servidor). O professor atua por dois caminhos: o aplicativo, para o que exige estar na sala (publicar a turma,
+calibrar a 1 m, iniciar a aula), e o painel web, para a administração.</p>
+
+<figure>
+<div class="leg">Figura 1 – Arquitetura do Presença no Marco 4</div>
+<svg viewBox="0 0 640 300" width="100%" role="img" aria-label="Arquitetura">
+  <defs><marker id="s" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#333"/></marker></defs>
+  <g font-size="11" fill="#000">
+    <rect x="10" y="20" width="140" height="62" rx="8" fill="#F3EEFB" stroke="#7A68B8"/>
+    <text x="80" y="42" text-anchor="middle" font-weight="bold">Âncora anc-pc-1</text>
+    <text x="80" y="58" text-anchor="middle">notebook, BLE</text>
+    <text x="80" y="72" text-anchor="middle">token HMAC / 12 s</text>
+    <rect x="10" y="130" width="140" height="92" rx="8" fill="#FBF4EC" stroke="#9A7B60"/>
+    <text x="80" y="150" text-anchor="middle" font-weight="bold">Celular do estudante</text>
+    <text x="80" y="166" text-anchor="middle">RSSI + limiar a 1 m</text>
+    <text x="80" y="180" text-anchor="middle">7 sensores</text>
+    <text x="80" y="194" text-anchor="middle">chave Ed25519</text>
+    <text x="80" y="208" text-anchor="middle">segundo plano</text>
+    <rect x="235" y="130" width="130" height="62" rx="8" fill="#fff" stroke="#333"/>
+    <text x="300" y="152" text-anchor="middle" font-weight="bold">Broker MQTT</text>
+    <text x="300" y="168" text-anchor="middle">EMQX Cloud</text>
+    <text x="300" y="182" text-anchor="middle">TLS + senha por papel</text>
+    <rect x="450" y="110" width="180" height="102" rx="8" fill="#F3EEFB" stroke="#7A68B8"/>
+    <text x="540" y="130" text-anchor="middle" font-weight="bold">Servidor de permanência</text>
+    <text x="540" y="146" text-anchor="middle">confere assinatura, token, contrato</text>
+    <text x="540" y="160" text-anchor="middle">recalcula sobre o log</text>
+    <text x="540" y="174" text-anchor="middle">estado, avisos, comandos</text>
+    <text x="540" y="188" text-anchor="middle">vigia (silêncio, âncora muda)</text>
+    <text x="540" y="202" text-anchor="middle">painel web + API :8090</text>
+    <rect x="450" y="250" width="180" height="40" rx="8" fill="#fff" stroke="#333"/>
+    <text x="540" y="268" text-anchor="middle" font-weight="bold">PostgreSQL + TimescaleDB</text>
+    <text x="540" y="282" text-anchor="middle">eventos, sensores, recusas, sessões</text>
+    <rect x="450" y="20" width="180" height="56" rx="8" fill="#FBF4EC" stroke="#9A7B60"/>
+    <text x="540" y="42" text-anchor="middle" font-weight="bold">Professor</text>
+    <text x="540" y="58" text-anchor="middle">navegador (painel) e app</text>
+    <rect x="235" y="250" width="130" height="40" rx="8" fill="#fff" stroke="#333"/>
+    <text x="300" y="268" text-anchor="middle">Celulares simulados</text>
+    <text x="300" y="282" text-anchor="middle">celulares.py</text>
+  </g>
+  <g stroke="#333" stroke-width="1.2" fill="none" marker-end="url(#s)">
+    <path d="M80 82 L80 128"/>
+    <path d="M150 155 L233 155"/>
+    <path d="M365 152 L448 152"/>
+    <path d="M448 175 L367 175"/>
+    <path d="M233 178 L152 178"/>
+    <path d="M540 212 L540 248"/>
+    <path d="M540 76 L540 108"/>
+    <path d="M300 250 L300 194"/>
+  </g>
+  <g font-size="9.5" fill="#333">
+    <text x="86" y="108">anúncio BLE</text>
+    <text x="156" y="148">heartbeat, sensor</text>
+    <text x="156" y="192">estado, comando</text>
+    <text x="372" y="146">assinados</text>
+    <text x="372" y="189">assinados</text>
+    <text x="546" y="234">fila de gravação</text>
+    <text x="546" y="96">login, HTTP</text>
+  </g>
+</svg>
+<div class="fonte">Fonte: elaborado pela autora (2026).</div>
+</figure>
+
+<p>Toda mensagem segue um contrato versionado em JSON Schema (<code>presenca.heartbeat.v3</code>,
+<code>presenca.sensor.v1</code>, <code>presenca.comando.v1</code>, <code>presenca.comando.ack.v1</code>,
+<code>presenca.cadastro.v1</code>, <code>presenca.relatorio.v1</code>, entre outros) e viaja dentro de um envelope
+que contém a carga, a chave pública do autor e a assinatura sobre o tópico e a carga, de modo que uma mensagem
+válida não pode ser levada para o tópico de outro estudante. O estudante é identificado por um pseudônimo derivado
+da chave pública (<code>tok-</code> seguido de um resumo criptográfico), nunca por MAC, IMEI ou localização.</p>
+
+<h3>4.1 Regra de permanência</h3>
+<p>A regra é uma máquina de três estados (Figura 2). O estudante entra em PRESENTE depois de 30 s seguidos
+dentro; ao sair, passa a AUSÊNCIA TOLERADA, consumindo um orçamento de 15 min por sessão, com avisos aos 10 e aos
+13 min; esgotado o orçamento, vai a FORA, e o retorno exige requalificação de <i>min</i>(30 min, tempo restante). A
+presença é concedida com 75 % da aula. A regra é uma função pura, sem rede nem relógio: a cada mensagem aceita, o
+servidor <b>refaz a linha do tempo inteira</b> a partir do log da sessão. Mensagens duplicadas, atrasadas ou fora de
+ordem caem na posição certa e produzem o mesmo resultado, e recuperar uma aula após reiniciar o servidor é apenas
+reler o log. Para a demonstração, os tempos são divididos por uma escala de 25: a aula de 50 min dura 2 min.</p>
+
+<figure>
+<div class="leg">Figura 2 – Máquina de estados da permanência (tempos reais)</div>
+<svg viewBox="0 0 640 200" width="92%" role="img" aria-label="Estados">
+  <defs><marker id="m" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#333"/></marker></defs>
+  <g font-size="11.5" text-anchor="middle">
+    <ellipse cx="90" cy="85" rx="70" ry="30" fill="#FBF4EC" stroke="#9A7B60"/><text x="90" y="89" font-weight="bold">FORA</text>
+    <ellipse cx="320" cy="85" rx="80" ry="30" fill="#EAF6EC" stroke="#4E8F5C"/><text x="320" y="89" font-weight="bold">PRESENTE</text>
+    <ellipse cx="550" cy="85" rx="82" ry="30" fill="#FDF0E2" stroke="#B9782E"/><text x="550" y="82" font-weight="bold">AUSÊNCIA</text><text x="550" y="96" font-weight="bold">TOLERADA</text>
+  </g>
+  <g stroke="#333" stroke-width="1.2" fill="none" marker-end="url(#m)">
+    <path d="M150 70 Q205 40 252 68"/>
+    <path d="M392 70 Q430 40 480 68"/>
+    <path d="M480 102 Q430 130 392 102"/>
+    <path d="M550 115 Q320 215 140 110"/>
+  </g>
+  <g font-size="10" text-anchor="middle" fill="#222">
+    <text x="205" y="38">dentro por 30 s</text>
+    <text x="205" y="50">(retorno: requalificação)</text>
+    <text x="436" y="36">fora por 30 s</text>
+    <text x="420" y="129">volta em até 15 min</text>
+    <text x="320" y="194">orçamento de 15 min esgotado (avisos aos 10 e 13 min)</text>
+  </g>
+</svg>
+<div class="fonte">Fonte: elaborado pela autora (2026).</div>
+</figure>
+
+<h3>4.2 Início e fim da aula</h3>
+<p>Cada aula tem um identificador que traz o instante em que o professor a iniciou. O servidor converte esse
+instante para a linha do tempo da sessão do estudante e o usa como início: quem chega atrasado conta como fora desde
+o início da aula, e não a partir da primeira mensagem. Quando a aula termina e um celular deixou de enviar mensagens
+(aplicativo fechado, bateria, rede), o vigia do servidor fecha a sessão, considerando o estudante fora a partir de
+10 s depois da última mensagem, porque sem mensagem não há prova de presença. A sessão então recebe presente ou falta,
+em vez de ficar em andamento indefinidamente.</p>
+
+<h2>5 Implementação</h2>
+<p>O Quadro 2 relaciona os componentes, as tecnologias e as versões usadas.</p>
+<div class="tab">
+<div class="leg">Quadro 2 – Componentes e tecnologias</div>
+<table>
+<tr><th style="width:22%">Componente</th><th style="width:30%">Tecnologia</th><th>Responsabilidade</th></tr>
+<tr><td>Âncora</td><td>Python 3.10 com a API Bluetooth do Windows (WinRT) no notebook; sketch para ESP32 como extensão</td><td>Anunciar <code>PRS1</code> + token HMAC no campo do fabricante a cada 12 s; nunca escutar aparelhos</td></tr>
+<tr><td>Aplicativo</td><td>React Native, Expo SDK 57, Android (APK)</td><td>Medir RSSI, decidir a região, ler sensores, assinar e enviar a cada 5 s, executar comandos, rodar em segundo plano, guardar 6 min sem rede</td></tr>
+<tr><td>Broker</td><td>EMQX Cloud (sem servidor), MQTT sobre TLS/WSS</td><td>Entregar mensagens; usuário por papel; mensagens retidas (turma, cadastro, relatório)</td></tr>
+<tr><td>Servidor</td><td>Python 3.10, paho-mqtt 2, cryptography, jsonschema</td><td>Validar, decidir, responder, vigiar, recuperar, montar relatório</td></tr>
+<tr><td>Banco</td><td>PostgreSQL 16.6 + TimescaleDB 2.17.2 (portátil ou Docker), psycopg 3</td><td>Hypertables de eventos, sensores e recusas; tabelas de alunos, identificação, sessões e comandos</td></tr>
+<tr><td>Painel web</td><td>HTTP da biblioteca padrão do Python; HTML e JavaScript sem dependências</td><td>Login, relatório, histórico, exportação, comandos, segurança, eliminação (LGPD)</td></tr>
+</table>
+<div class="fonte">Fonte: elaborado pela autora (2026).</div>
+</div>
+
+<h3>5.1 Aplicativo e sensores</h3>
+<p>O aplicativo varre continuamente o BLE e filtra os anúncios da sala pelo identificador de fabricante; em segundo
+plano, o Android só permite a varredura com esse filtro. A região é decidida no celular, comparando a mediana das
+últimas amostras de RSSI com o limiar calibrado a 1 m, com histerese de 5 dB. Para continuar enviando com a tela
+apagada, o aplicativo mantém um serviço em primeiro plano do Android; esse tipo de serviço exige a permissão de
+localização, mas a posição é descartada. A cada 5 s saem um heartbeat (região, RSSI e token de cada âncora ouvida) e
+uma mensagem de sensores, ambos assinados. O Quadro 3 mostra o papel de cada sensor.</p>
+
+<div class="tab">
+<div class="leg">Quadro 3 – Sensores do celular e a pergunta que cada um ajuda a responder</div>
+<table>
+<tr><th style="width:24%">Sensor (amostragem)</th><th style="width:30%">Grandeza enviada</th><th>Uso no relatório</th></tr>
+<tr><td>Acelerômetro (10 Hz)</td><td>variância do módulo da aceleração (g)</td><td>"celular parado a aula toda": indício de aparelho emprestado e deixado na mesa</td></tr>
+<tr><td>Giroscópio (10 Hz)</td><td>rotação média (rad/s)</td><td>complementa o acelerômetro: aparelho manuseado ou largado</td></tr>
+<tr><td>Barômetro (1 Hz)</td><td>pressão média (hPa)</td><td>"outro andar": mais de 0,35 hPa (cerca de 3 m) da mediana da turma na aula, com dois ou mais barômetros</td></tr>
+<tr><td>Contador de passos</td><td>passos na janela e cadência (passos/min)</td><td>"andou": 20 passos ou mais na aula indicam saída ou chegada; a cadência substitui a velocidade, que exigiria GPS</td></tr>
+<tr><td>Magnetômetro (2 Hz)</td><td>módulo do campo (µT)</td><td>"outro lugar": mais de 10 µT da mediana da turma na aula (assinatura magnética da sala)</td></tr>
+<tr><td>Luz ambiente (1 Hz, Android)</td><td>iluminância média (lx)</td><td>"no escuro" abaixo de 5 lx: aparelho guardado em bolso ou mochila</td></tr>
+<tr><td>Bateria</td><td>nível e carregamento</td><td>explicar um silêncio: com a última leitura em até 5 %, o servidor indica "provável bateria"</td></tr>
+</table>
+<div class="fonte">Fonte: elaborado pela autora (2026).</div>
+</div>
+<p>Os sensores são indícios para a revisão do professor e não alteram o resultado: a presença continua decidida
+pelo sinal da âncora e pelo token. Sensor ausente no aparelho vai nulo, e o contrato o aceita. Vale observar que o
+projeto rejeitou, na concepção, sensores de iluminação <i>da sala</i> como atuação física; o sensor de luz do celular
+tem outra função, a de contexto do aparelho. O aparelho não dispõe de termômetro de ar: a única temperatura disponível é a da bateria, que reflete o uso do próprio celular e não a sala, e por isso não foi usada.</p>
+
+<h3>5.2 Atuação</h3>
+<p>O professor envia ao celular de um estudante os comandos vibrar, chamar (notificação com o botão "Estou aqui") e
+lanterna. O comando é assinado pelo servidor, tem validade curta e identificador único, e o celular só o executa se
+a assinatura conferir, se não for repetido e se for destinado a ele. O celular responde com uma confirmação
+assinada (executado, respondido, recusado ou vencido), registrada no banco. A lanterna só é confirmada como executada
+depois de a câmera ficar pronta; com o aplicativo fechado, o celular avisa o estudante e responde "recusado".</p>
+
+<h3>5.3 Persistência</h3>
+<p>O banco reúne as duas naturezas pedidas. As tabelas temporais (hypertables do TimescaleDB) guardam todos os
+heartbeats, inclusive duplicados e recusados com a classificação do servidor, as leituras de sensores e as recusas;
+depois de 7 dias são comprimidas, agrupadas por estudante, e após 180 dias são apagadas. As tabelas relacionais
+guardam alunos (pseudônimo e chave pública), identificação (nome e matrícula, separados do histórico), sessões e
+comandos. O servidor grava em uma thread própria, por uma fila: se o banco cai ou trava, as gravações esperam em
+memória e a decisão de presença continua. As leituras têm tempo limite de 3 s e nunca são feitas segurando a trava do
+servidor.</p>
+
+<h3>5.4 Painel web e autenticação administrativa</h3>
+<p>A administração foi separada do aplicativo, e a credencial do professor fica no servidor, fora do pacote
+instalável. O painel exige usuário e senha; a sessão usa um cookie <code>HttpOnly</code> e <code>SameSite=Strict</code>
+de 8 h; cinco erros seguidos bloqueiam o acesso por 1 min; a senha é comparada em tempo constante. Sem sessão, a API
+responde 401 e não executa comando nem eliminação. O painel mostra a saúde do sistema (banco, broker, fila, âncora,
+silêncios), cada aula com percentual, situação, resultado e sensores por estudante, o histórico do estudante, as
+mensagens recusadas e os comandos enviados, e permite exportar CSV, imprimir em PDF e eliminar os dados de um
+estudante. A eliminação remove, em uma única transação, eventos, sensores, sessões, comandos e identificação, apaga as
+linhas do estudante no log local e limpa as mensagens retidas dele no broker, atendendo ao art. 18, VI, da LGPD
+(BRASIL, 2018).</p>
+
+<h2>6 Metodologia de avaliação</h2>
+<p>A avaliação teve três frentes. A primeira, <b>testes automatizados</b>: unitários da regra pura e do aplicativo e
+de funcionalidade, em que o servidor inteiro recebe mensagens assinadas como chegariam do broker, o painel é
+exercitado por HTTP real e o banco é o PostgreSQL de verdade. A segunda, <b>testes ao vivo</b> pelo broker real: o
+celular da autora e celulares simulados (<code>celulares.py</code>, cada um com chave própria e um roteiro de entrada,
+saída e retorno) participaram da mesma aula de demonstração. A terceira, <b>falhas provocadas</b> durante a aula:
+servidor encerrado e religado, banco congelado por 20 s (<code>travar_banco.py</code>), celular sem rede, âncora
+desligada e os ataques reproduzidos no Marco 3 (sem senha, sem assinatura, identidade trocada, token vencido,
+repetição, estado e turma falsos). O critério para recuperação foi o resultado da aula ser igual ao da execução sem
+falha; para o banco travado, nenhuma mensagem ser recusada por atraso.</p>
+<p>O ambiente foi um notebook com Windows 11 e 8 GB de RAM (servidor, banco e âncora), um celular Android e o plano
+gratuito do EMQX Cloud, acessado pelo ponto de acesso do celular, porque a rede da universidade bloqueia as portas
+8883 e 8084.</p>
+
+<h2>7 Resultados e discussão</h2>
+<h3>7.1 Testes automatizados</h3>
+<p>Todos os 138 testes passaram (Tabela 1). A lista completa, com o módulo e o requisito de cada teste, está no
+repositório (<code>documentacao/testes.md</code>).</p>
+<div class="tab">
+<div class="leg">Tabela 1 – Testes automatizados</div>
+<table>
+<tr><th>Conjunto</th><th>Tipo</th><th>Cobre</th><th class="n">Testes</th></tr>
+<tr><td><code>test_permanencia.py</code></td><td>unitário</td><td>estados, orçamento, avisos, atraso, fora de ordem</td><td class="n">24</td></tr>
+<tr><td><code>test_servidor.py</code></td><td>funcional</td><td>assinatura, identidade, token, repetição, janela da fila</td><td class="n">24</td></tr>
+<tr><td><code>test_uma_ancora.py</code></td><td>funcional</td><td>sala de uma âncora</td><td class="n">3</td></tr>
+<tr><td><code>test_marco4.py</code></td><td>funcional e integração</td><td>sessões, início e fim da aula, sensores, atuador, relatório, LGPD, recuperação, PostgreSQL real (5)</td><td class="n">39</td></tr>
+<tr><td><code>test_painel.py</code></td><td>funcional (HTTP)</td><td>login, 401 sem sessão, operação fora da permissão, bloqueio</td><td class="n">7</td></tr>
+<tr><td>aplicativo (<code>*.test.ts</code>)</td><td>unitário</td><td>medidor BLE, assinatura, turma, sensores, comandos, fila</td><td class="n">41</td></tr>
+<tr><th colspan="3">Total</th><th class="n">138</th></tr>
+</table>
+<div class="fonte">Fonte: saída de <code>pytest</code> e <code>npm test</code> (2026).</div>
+</div>
+
+<h3>7.2 Falhas provocadas</h3>
+<div class="tab">
+<div class="leg">Quadro 4 – Comportamento sob falha</div>
+<table>
+<tr><th style="width:32%">Falha</th><th>Comportamento observado</th></tr>
+<tr><td>Servidor encerrado aos 35 s da aula e religado aos 47 s</td><td>Aula recuperada do banco ("mensagens relidas"), continuou de onde estava, nomes restaurados pelos cadastros retidos; resultado igual ao da execução sem falha (também verificado por teste)</td></tr>
+<tr><td>Banco congelado por 20 s</td><td>Gravações enfileiradas, nenhuma mensagem recusada, nenhum alarme falso; tudo gravado na volta</td></tr>
+<tr><td>Celular sem rede</td><td>Até 72 heartbeats (6 min) guardados e reenviados, aceitos como "bufferizado"</td></tr>
+<tr><td>Celular que para de enviar</td><td>"Silêncio" após 15 s ("provável bateria" com leitura em até 5 %); aula fechada no fim com presente ou falta</td></tr>
+<tr><td>Âncora desligada</td><td>"Âncora muda" após 15 s, com o celular real; o celular passa a "âncora não ouvida"</td></tr>
+<tr><td>Ataques do Marco 3</td><td>Todos recusados e registrados na tabela de recusas, visível no painel</td></tr>
+</table>
+<div class="fonte">Fonte: elaborado pela autora a partir dos registros do servidor (2026).</div>
+</div>
+<p>O teste ao vivo revelou dois defeitos que os testes automatizados da época não pegavam: com o banco travado, a
+gravação e a montagem do relatório seguravam o processamento, as mensagens chegavam atrasadas e o token vencia. A
+correção (gravação em thread própria e nenhuma leitura do banco sob a trava do servidor) veio acompanhada de um teste
+para cada defeito. Esse episódio confirma o valor de exercitar falhas reais, e não só simuladas: o sistema estava
+correto em condições normais e falhava justamente na situação que deveria tolerar.</p>
+<p>Na gravação final, com o celular real em aulas de demonstração de 120 s, a autora ficou na sala, saiu
+(atravessando o limite de 1 m da âncora) e voltou; o servidor registrou a saída, os avisos de tolerância e o
+retorno, e as aulas fecharam com 43 %, 50 % e 80,1 % conforme o tempo passado fora, enquanto dois celulares
+simulados na mesma turma terminaram presentes. Essa rodada revelou mais dois problemas. O primeiro, no aplicativo:
+cada tela iniciava a própria varredura Bluetooth, e o Android bloqueia por 30 s o aplicativo que inicia mais de
+cinco varreduras nesse intervalo, de modo que o celular deixava de ouvir a âncora; a correção foi uma varredura
+única, compartilhada e com intervalo mínimo de 8 s entre inícios. O segundo, na escala de tempo da demonstração:
+como a aula é comprimida (1 s equivale a 25 s de uma aula real) e o heartbeat é de 5 s, a latência de detecção do
+retorno (heartbeat e confirmação de 30 s, também comprimida) consome uma fatia desproporcional do orçamento de
+ausência, e um estudante que já voltou pode estourá-lo antes que o servidor perceba. Numa aula real, a mesma
+latência equivale a poucos segundos de um orçamento de 15 min; a correção prevista para a entrega final é escalar
+o orçamento e as confirmações junto com a aula e descontar a latência de detecção do tempo fora.</p>
+
+<h3>7.3 Desempenho</h3>
+<p>No Marco 3, o servidor processou cada mensagem (abrir o envelope, conferir assinatura e token, recalcular a aula
+e assinar a resposta) em 0,42 ms em média, cerca de 2.400 mensagens por segundo em um núcleo. O gargalo é o broker
+gratuito, com cerca de 11 mensagens por segundo por conexão; com heartbeat de 5 s, isso corresponde a
+aproximadamente 55 celulares por conexão do servidor, suficiente para uma turma, e escalável com assinaturas
+compartilhadas do MQTT (várias instâncias do servidor) ou com um plano dedicado. A ida e volta celular → broker →
+servidor → broker → celular teve mediana de 502 ms, muito abaixo da persistência de 30 s exigida pela regra.</p>
+
+<h3>7.4 Discussão</h3>
+<p>Os resultados mostram que calcular a permanência retroativamente sobre o log simplifica a tolerância a falhas:
+recuperar, aceitar mensagens atrasadas e auditar o resultado são a mesma operação. A separação entre decisão
+(servidor), medição (celular) e prova de proximidade (âncora) permitiu que cada componente falhasse sem corromper os
+demais. Por outro lado, com uma âncora, a decisão é por região (perto ou longe), e não por posição dentro do polígono
+da sala; uma sala grande ou paredes finas exigem mais âncoras. Os sensores acrescentaram contexto útil ao professor,
+mas a comparação de barômetros entre aparelhos diferentes é ruidosa (MURALIDHARAN <i>et al.</i>, 2014), o que justifica
+tratá-los como indício.</p>
+
+<h2>8 Limitações, contribuições e uso de inteligência artificial</h2>
+<h3>8.1 Limitações</h3>
+<ul class="lista">
+<li>Uma âncora: sem trilateração, e o desligamento do notebook deixa a sala sem prova de presença (o servidor avisa).</li>
+<li>Relay do token (alguém na sala retransmitindo ao vivo para quem está fora) continua possível; conluio em massa não tem defesa técnica.</li>
+<li>A chave do celular fica no armazenamento seguro do Android, e não em hardware dedicado; um aparelho com root a expõe.</li>
+<li>Empréstimo de aparelho é mitigado pelos sensores, não resolvido.</li>
+<li>Sem controle de acesso por tópico no broker: quem extrai a senha do pacote publica (e é recusado pela assinatura) e lê pseudônimos.</li>
+<li>Heartbeats publicados enquanto o servidor está fora se perdem (QoS 0 e sessão limpa); a fila do celular aceita token de até 6 min, o que abre uma janela de reenvio.</li>
+<li>Na escala comprimida da demonstração, a latência de detecção do retorno pesa demais sobre o orçamento de ausência (seção 7.2); a correção fica para a entrega final.</li>
+<li>O contador de passos do Android (Samsung) só registra depois de cerca de dez passos seguidos; deslocamentos curtos não aparecem.</li>
+<li>Consumo de bateria do celular em aula inteira não foi medido; o painel escuta apenas no próprio computador, sem HTTPS.</li>
+</ul>
+<h3>8.2 Contribuições individuais</h3>
+<p>O trabalho foi individual: a autora foi responsável por todas as etapas, da concepção e das decisões de projeto
+à implementação, aos testes com o celular real, à documentação, a este artigo e ao vídeo.</p>
+<h3>8.3 Declaração de uso de inteligência artificial</h3>
+<p>Foi usado o assistente Claude (Anthropic), pelo Claude Code, para analisar as demandas e o retorno do professor,
+montar um plano de construção do aplicativo e do sistema, revisar trechos de código e ajudar a resolver impedimentos
+técnicos encontrados durante o desenvolvimento. O cenário, as decisões fechadas de projeto, as escolhas de escopo, a
+interpretação do retorno do professor e os testes com o aparelho real foram da autora. Entre as sugestões
+aproveitadas estão a fila de gravação em thread própria, o barômetro comparado à mediana da turma e o fechamento da
+aula de quem parou de enviar; entre as descartadas, inferir bateria pelo formato da queda do sinal. Nada foi
+incorporado sem validação por testes automatizados, testes ao vivo e revisão da autora, que responde por todo o
+conteúdo.</p>
+
+<h2>9 Conclusão</h2>
+<p>O Presença mostrou que é possível trocar a chamada por uma medida contínua de permanência com componentes
+acessíveis: um notebook como âncora, o celular do próprio estudante, um broker MQTT gratuito e um servidor com banco
+temporal. O sistema fecha o laço ciber-físico pela notificação, que leva o estudante a voltar à sala, e entrega ao
+professor uma lista já preenchida, com o histórico que a justifica. A segurança, tratada desde o Marco 3, impede que
+um estudante fale pelo outro ou finja estar na sala sem ouvir a âncora; a persistência e o cálculo sobre o log
+tornam o resultado recuperável e auditável.</p>
+<p>Como trabalhos futuros, destacam-se: três âncoras ESP32 por sala, para trilateração e pertinência ao polígono;
+controle de acesso por tópico no broker; chave do aparelho em hardware dedicado; QoS 1 com sessão persistente para
+não perder mensagens com o servidor fora; medição do consumo de bateria em aulas reais; calibração empírica em salas
+de tamanhos diferentes; e integração com o sistema acadêmico da instituição.</p>
+
+<h2>Referências</h2>
+<ol class="refs">
+<li>BERNSTEIN, D. J.; DUIF, N.; LANGE, T.; SCHWABE, P.; YANG, B.-Y. High-speed high-security signatures. <b>Journal of Cryptographic Engineering</b>, v. 2, n. 2, p. 77-89, 2012.</li>
+<li>BRASIL. Lei nº 13.709, de 14 de agosto de 2018. Lei Geral de Proteção de Dados Pessoais (LGPD). <b>Diário Oficial da União</b>: seção 1, Brasília, DF, 15 ago. 2018.</li>
+<li>FARAGHER, R.; HARLE, R. Location fingerprinting with Bluetooth Low Energy beacons. <b>IEEE Journal on Selected Areas in Communications</b>, v. 33, n. 11, p. 2418-2428, 2015.</li>
+<li>KRAWCZYK, H.; BELLARE, M.; CANETTI, R. <b>HMAC</b>: keyed-hashing for message authentication. RFC 2104. [S. l.]: IETF, 1997.</li>
+<li>M'RAIHI, D.; MACHANI, S.; PEI, M.; RYDELL, J. <b>TOTP</b>: time-based one-time password algorithm. RFC 6238. [S. l.]: IETF, 2011.</li>
+<li>MURALIDHARAN, K.; KHAN, A. J.; MISRA, A.; BALAN, R. K.; AGARWAL, S. Barometric phone sensors: more hype than hope! In: WORKSHOP ON MOBILE COMPUTING SYSTEMS AND APPLICATIONS (HotMobile), 15., 2014, Santa Barbara. <b>Proceedings</b> [...]. New York: ACM, 2014.</li>
+<li>OASIS. <b>MQTT version 5.0</b>. OASIS Standard. [S. l.]: OASIS, 2019.</li>
+<li>RESCORLA, E. <b>The Transport Layer Security (TLS) protocol version 1.3</b>. RFC 8446. [S. l.]: IETF, 2018.</li>
+<li>SATYANARAYANAN, M. Pervasive computing: vision and challenges. <b>IEEE Personal Communications</b>, v. 8, n. 4, p. 10-17, 2001.</li>
+<li>WEISER, M. The computer for the 21st century. <b>Scientific American</b>, v. 265, n. 3, p. 94-104, 1991.</li>
+<li>WEISER, M.; BROWN, J. S. Designing calm technology. <b>PowerGrid Journal</b>, v. 1, n. 1, 1996.</li>
+<li>ZAFARI, F.; GKELIAS, A.; LEUNG, K. K. A survey of indoor localization systems and technologies. <b>IEEE Communications Surveys &amp; Tutorials</b>, v. 21, n. 3, p. 2568-2599, 2019.</li>
+</ol>
+
+</body>
+</html>

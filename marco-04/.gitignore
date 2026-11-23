@@ -5,6 +5,10 @@ app/src/lib/segredos.ts
 esp32-ancora/segredos.h
 servidor/recebidos.log
 *.apk
+# O APK do Marco 4 é entrega obrigatória (Orientações do Marco 4). Atenção: ele leva a senha do papel "app" do broker.
+!presenca-m4.apk
 
 # Gravações brutas do vídeo do Marco 4 (pesadas; não vão para o git)
-apresentacao/video-gravacoes/
+# Material do vídeo (slides, gravações, roteiros) fica fora do repositório: o vídeo vai pelo link no README
+apresentacao/
+GUIA.md

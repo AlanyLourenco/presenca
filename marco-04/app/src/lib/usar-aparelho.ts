@@ -132,7 +132,13 @@ export function useAparelho({ eu, sala, turma, aulaId, ativo, limiares, aoAviso,
       e.heartbeat(medidor.current, t, mqtt.conectado);
       // Sensor: o dado do celular vai para o broker junto com cada heartbeat.
       const s = montarSensor({ aluno: eu.aluno, deviceId: eu.deviceId, turma }, e.bootId, ++nSensor, t,
-                             sensores.movimento.current.fechar(), sensores.bateria.current);
+                             sensores.movimento.current.fechar(), sensores.bateria.current, {
+                               giroscopio: sensores.giroscopio.current.fechar(3),
+                               barometro: sensores.barometro.current.fechar(2),
+                               luz: sensores.luz.current.fechar(0),
+                               passos: sensores.passos.current.fechar(),
+                               magnetometro: sensores.magnetometro.current.fechar(1),
+                             });
       if (conectado) {
         mqtt.publicar(topicos.sensor(sala), envelopar(eu.privada, eu.aluno, topicos.sensor(sala), s));
       }
@@ -153,7 +159,8 @@ export function useAparelho({ eu, sala, turma, aulaId, ativo, limiares, aoAviso,
   return {
     estadoBle: ancora.estadoBle,
     leitura: ancora.leitura,
-    sensores: { disponivel: sensores.disponivel, ultimo: sensores.ultimo, enviado: ultimoSensor },
+    sensores: { disponivel: sensores.disponivel, outros: sensores.outros, ultimo: sensores.ultimo,
+                agora: sensores.agora, enviado: ultimoSensor },
     envio,
     redeCaida,
     proximaAnomalia,

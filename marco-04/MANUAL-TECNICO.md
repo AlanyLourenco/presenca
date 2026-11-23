@@ -24,7 +24,8 @@ Visão geral e entrega: [`README.md`](README.md).
 | `servidor.py` | MQTT, validação, sessões, avisos, comandos, vigia (silêncio, âncora muda), recuperação, painel no terminal |
 | `banco.py` | `Banco` (PostgreSQL, fila de gravação, leitura com tempo limite) e `BancoMemoria` (mesma interface, testes e `--sem-banco`) |
 | `relatorio.py` | monta `presenca.relatorio.v1` e o CSV, funções puras |
-| `api.py` | HTTP em `127.0.0.1:8090` |
+| `api.py` | **painel web do professor** + API HTTP em `127.0.0.1:8090`; login (`Acesso`): credencial em `segredos.json → painel`, sessão por cookie `HttpOnly`/`SameSite=Strict` (8 h), 5 erros = 1 min de espera, `Bearer <senha>` para scripts |
+| `painel/` | `entrar.html` e `index.html` (página única em JavaScript puro, sem dependências): visão geral, turma, histórico do aluno, segurança |
 
 ### Módulos do app (`app/src/lib`)
 
@@ -34,7 +35,7 @@ Visão geral e entrega: [`README.md`](README.md).
 | `aparelho.ts` | medidor de RSSI multiâncora (média móvel + histerese), montagem do heartbeat v3, fila sem rede |
 | `usar-aparelho.ts` | o relógio de 5 s (`bater()`): heartbeat + sensor, chamado pela tela **e** pela tarefa de segundo plano |
 | `segundo-plano.ts` | tarefa `presenca-batida-em-segundo-plano` (serviço em primeiro plano do Android) |
-| `sensores.ts`, `usar-sensores.ts` | acelerômetro (variância a 10 Hz) e bateria → `presenca.sensor.v1` |
+| `sensores.ts`, `usar-sensores.ts` | acelerômetro (variância a 10 Hz), giroscópio (rotação média a 10 Hz), barômetro (hPa, 1 Hz), magnetômetro (µT, 2 Hz), contador de passos (passos e cadência), luz ambiente (lx, 1 Hz, só Android) e bateria → `presenca.sensor.v1` |
 | `comandos.ts`, `usar-comandos.ts` | confere o comando, executa (vibrar, notificação, lanterna) e confirma |
 | `relatorio.ts` | abre e confere o relatório, gera o CSV |
 | `assinatura.ts`, `identidade.ts` | chave Ed25519 do aparelho (armazenamento seguro) e envelope |
@@ -64,7 +65,7 @@ mensagem copiada para outro tópico não confere.
 | Contrato | Campos principais |
 |---|---|
 | `presenca.heartbeat.v3` | `eventId` (`device#boot#seq`), `aluno`, `turma`, `aulaId`, `bootId`, `sequence`, `eventTimeMs`, `state` (`DENTRO_ALCANCE`/`FORA_ALCANCE`), `ancoras[] {id, rssi, token}`, `bufferizado` |
-| `presenca.sensor.v1` | `sensorId`, `aluno`, `turma`, `acelerometro {movimento, amostras, parado}`, `bateria {nivel 0–1, carregando}` |
+| `presenca.sensor.v1` | `sensorId`, `aluno`, `turma`, `acelerometro {movimento, amostras, parado}`, `bateria {nivel 0–1, carregando}`, e opcionais (podem vir `null`): `giroscopio {rotacao, amostras}`, `barometro {hPa, amostras}`, `luz {lux, amostras}`, `passos {passos, porMinuto}`, `magnetometro {uT, amostras}` |
 | `presenca.comando.v1` | `comandoId`, `aluno`, `turma`, `tipo` (`vibrar`\|`chamar`\|`lanterna`), `texto`, `emitidoEmMs`, `validadeS` (5–600) |
 | `presenca.comando.ack.v1` | `comandoId`, `aluno`, `resultado` (`executado`\|`respondido`\|`recusado`\|`vencido`), `emMs`, `detalhe` |
 | `presenca.cadastro.v1` | `aluno`, `turma`, `nome`, `matricula`, `emMs` |
@@ -99,7 +100,24 @@ ouvidas estão 5 dB abaixo (ou nenhuma é ouvida); entre os dois, mantém a ante
 calibração nenhuma, a região é indeterminada e o servidor trata como neutra. Com 3 ou mais, o
 servidor faz trilateração e testa se o ponto está no polígono da sala (`sala.poligono`).
 
-**Sessão** = (aluno, `aulaId`). Um `aulaId` novo abre sessão nova.
+**Sessão** = (aluno, `aulaId`). Um `aulaId` novo abre sessão nova (e fecha a anterior, se ela
+ainda estava aberta).
+
+**Início da aula.** O `aulaId` traz o horário em que a aula começou (`demo-<ms>` ou
+`AAAA-MM-DD-HHMM`). O servidor converte para a linha do tempo da sessão com o relógio de parede
+(`offset = agora − t` do heartbeat ao vivo de menor atraso) e usa esse instante como `inicio`:
+quem chega atrasado conta como **fora** desde o início. Sem relógio de parede (primeira mensagem
+veio da fila) ou com horário fora da aula, vale o primeiro heartbeat.
+
+**Fim da aula de quem sumiu.** Se a aula já acabou (`inicio + duração + 10 s`) e a sessão não
+foi encerrada por um heartbeat, o vigia a fecha: `calcular(..., fechar_em=fim)` considera o aluno
+**fora** a partir de 10 s depois da última mensagem (sem mensagem não há prova de presença) e o
+resultado vira presente/falta.
+
+**Indícios dos sensores** (só no relatório, não mudam o resultado): *celular parado* (todas as
+leituras com movimento < 0,01 g, e pelo menos 6); *outro andar* (pressão média a mais de
+0,35 hPa da **mediana** da turma na mesma aula, com 2 ou mais celulares com barômetro); *no
+escuro* (luz média < 5 lx); *andou* (20 passos ou mais na aula; o contador do Android só registra caminhadas de uns 10 passos seguidos ou mais); *outro lugar* (campo magnético médio a mais de 10 µT da mediana da turma, com 2 ou mais celulares).
 
 ## 5. Segurança (herdada do Marco 3)
 
@@ -155,8 +173,9 @@ O vigia roda a cada 1 s:
 |---|---|---|
 | celular em silêncio | nada dele há `silencio_s` (15 s) com aula aberta | `… SILÊNCIO`; "provável BATERIA" se a última leitura era ≤ `bateria_baixa` (5 %) e sem carregar. Nada é decidido sem mensagem |
 | âncora muda | há celulares falando, mas ninguém a ouve há 15 s | `! ÂNCORA MUDA` |
+| aula vencida | sessão aberta depois de `inicio + duração + fechar_apos_s` (10 s) | `■ AULA FECHADA` com presente/falta |
 | banco | fila com pendências | acorda o escritor |
-| relatório | turma com novidade | republica `relatorio/<turma>` (retido, assinado) a cada 5 s, **fora** da trava |
+| relatório | turma com novidade | republica `relatorio/<turma>` (retido, assinado) a cada 5 s (pelo relógio, sem pular ciclo), **fora** da trava |
 
 | Falha | Comportamento | Teste |
 |---|---|---|
@@ -166,15 +185,23 @@ O vigia roda a cada 1 s:
 | banco trava (leitura) | desiste em 3 s | `test_pg_leitura_travada_desiste_no_tempo_limite`, `test_pg_relatorio_lento_nao_segura_as_mensagens` |
 | servidor fora quando o aluno se cadastra | cadastro retido reentregue | `test_cadastro_retido_reentregue_nao_conta_como_sinal_de_vida` |
 | celular sem rede | fila de 72 heartbeats, reenviados `bufferizado` | testes do app (`aparelho.test.ts`) |
+| celular some (app fechado, bateria) | aula fechada no fim com presente/falta | `test_celular_que_para_de_mandar_tem_a_aula_fechada_no_fim` |
+| aluno chega atrasado | conta fora desde o início da aula | `test_quem_chega_atrasado_conta_desde_o_inicio_da_aula` |
 
 Ferramentas: `ataques/travar_banco.py` (congela o PostgreSQL), `ataques/celulares.py`
 (N celulares simulados), `ataques/ataques.py` (ataques do Marco 3), `ataques/carga.py` (carga).
 
 ## 8. API HTTP
 
-Ver a tabela em [`README.md` §3](README.md#api-de-consulta). Só escuta em `127.0.0.1`
+Ver as tabelas em [`README.md` §3](README.md#painel-web-do-professor). Só escuta em `127.0.0.1`
 (`config.json → api.host`). Respostas em JSON; o CSV usa `;` e vírgula decimal (Excel em
 português) e começa com BOM.
+
+**Autorização.** Público: `/entrar` e `/api/saude`. Todo o resto exige a sessão do professor
+(cookie) ou `Authorization: Bearer <senha>`; sem isso a API responde **401** e não executa nada
+(comando ao celular, apagamento LGPD). Cabeçalhos: `Cache-Control: no-store`,
+`X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. A senha é comparada em tempo
+constante (`hmac.compare_digest`).
 
 ## 9. Configuração (`servidor/config.exemplo.json`)
 
@@ -185,12 +212,13 @@ português) e começa com BOM.
 | `intervalo_heartbeat_s` | 5 | o que o servidor espera do celular |
 | `parametros.escala` | 25 | compressão do tempo da demo |
 | `sala.ancoras` | anc-pc-1 [0,0] | âncoras da sala e posição (m) para a trilateração; a ESP32 entra como `"anc-pc-2": [3, 0]` |
-| `sala.poligono` | retângulo −1…4 × −1…1 | planta da sala |
+| `sala.poligono` | quadrado −1…1 × −1…1 (em volta da anc-pc-1) | planta da sala; ao acrescentar a ESP32 em [3, 0], aumente para −1…4 × −1…1 |
 | `banco.dsn` | localhost:55432 | conexão |
 | `api` | ligada, 127.0.0.1:8090 | API e página |
 | `recuperar_horas` | 3 | até quanto tempo atrás uma sessão aberta é recuperada |
 | `silencio_s`, `bateria_baixa` | 15, 0,05 | vigia |
 | `relatorio_a_cada_s` | 5 | republicação do relatório |
+| `fechar_apos_s`, `validade_heartbeat_s` | 10, 10 | folga para fechar a aula de quem sumiu; depois de quanto tempo sem mensagem o aluno conta como fora no fechamento |
 
 Teclas do servidor (com Enter): `p` resumo · `r` relatório · `c <aluno|todos> <vibrar|chamar|lanterna> [texto]`
 · `b` banco · `n` aula nova · `q` sair. Opções: `--sem-banco`, `--quieto`, `--ws`, `--tls`.
@@ -198,7 +226,7 @@ Teclas do servidor (com Enter): `p` resumo · `r` relatório · `c <aluno|todos>
 ## 10. Segredos
 
 Gerados por `configurar.py`, **fora do git**: `segredos.json` (broker, senhas, segredo de cada
-âncora, Wi-Fi da ESP32), `servidor/chave-servidor.pem` (chave privada Ed25519 do servidor),
+âncora, Wi-Fi da ESP32, **usuário e senha do painel web**), `servidor/chave-servidor.pem` (chave privada Ed25519 do servidor),
 `app/src/lib/segredos.ts` (broker, senha do papel app, chave **pública** do servidor),
 `esp32-ancora/segredos.h`. Trocar o segredo de uma âncora exige regravar a ESP32 (ou reiniciar
 `ancora.py`) e reiniciar o servidor.
@@ -210,6 +238,9 @@ Gerados por `configurar.py`, **fora do git**: `segredos.json` (broker, senhas, s
 | `servidor/testes/test_permanencia.py` | 24 | regra de permanência pura (estados, orçamento, avisos, atraso, fora de ordem) |
 | `servidor/testes/test_servidor.py` | 24 | servidor com a segurança do Marco 3: assinatura, identidade, token, repetição, janela do token (ao vivo e da fila de 6 min), ataques |
 | `servidor/testes/test_uma_ancora.py` | 3 | sala com uma âncora |
-| `servidor/testes/test_marco4.py` | 30 | contratos v3/sensor/comando/cadastro/relatório, sessões por aula, persistência, recuperação, sensores, atuador, relatório e CSV, duas âncoras, LGPD, PostgreSQL real (5, pulados sem banco) |
-| total do servidor | **81** | `cd servidor ; python -m pytest testes -q` |
-| `app/src/lib/*.test.ts` | **38** | medidor BLE, assinatura, turma, sensores, comandos, relatório, fila sem rede — `cd app ; npm test` |
+| `servidor/testes/test_marco4.py` | 39 | contratos v3/sensor/comando/cadastro/relatório, sessões por aula, início e fim da aula, persistência, recuperação, sensores (inclusive giroscópio, passos, barômetro, magnetômetro, luz), atuador, relatório e CSV, duas âncoras, âncora fora da sala, LGPD, PostgreSQL real (5, pulados sem banco) |
+| `servidor/testes/test_painel.py` | 7 | painel web: sem login = 401 e redireciona, operação fora da permissão recusada, senha errada, bloqueio após 5 erros, login + relatório + comando, sair, Bearer |
+| total do servidor | **97** | `cd servidor ; python -m pytest testes -q` |
+| `app/src/lib/*.test.ts` | **41** | medidor BLE, assinatura, turma, sensores (os 7), comandos, relatório, fila sem rede — `cd app ; npm test` |
+
+Cada teste, com o módulo e o requisito que cobre: [`documentacao/testes.md`](documentacao/testes.md).

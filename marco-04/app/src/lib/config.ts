@@ -88,6 +88,10 @@ export const DURACAO_AULA_DEMO_S = 120;     // 2 min = 50 min ÷ escala 25 do se
 
 // Sensores do celular (Marco 4)
 export const ACELEROMETRO_INTERVALO_MS = 100;   // 10 leituras por segundo
+export const GIROSCOPIO_INTERVALO_MS = 100;     // 10 leituras por segundo
+export const BAROMETRO_INTERVALO_MS = 1000;     // a pressão muda devagar
+export const LUZ_INTERVALO_MS = 1000;
+export const MAGNETOMETRO_INTERVALO_MS = 500;
 export const MOVIMENTO_PARADO_G = 0.01;          // desvio-padrão abaixo disso = sobre a mesa
 
 // Atuador (Marco 4)

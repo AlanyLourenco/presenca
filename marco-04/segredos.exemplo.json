@@ -15,5 +15,9 @@
   "wifi": {
     "nome": "COLE-AQUI",
     "senha": "COLE-AQUI"
+  },
+  "painel": {
+    "usuario": "professor",
+    "senha": "COLE-AQUI (ou deixe assim: o configurar.py gera uma)"
   }
 }

@@ -206,12 +206,17 @@ class Resultado:
         return 100.0 * self.acumulado_s / p.duracao_aula
 
 
-def calcular(log, p, inicio=None):
+def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
     """Refaz a sessao inteira a partir do log.
 
     log: lista de (t, classe) - t em segundos da linha do tempo, classe de
          classificar(). Nao precisa estar ordenado; e ordenado aqui.
-    inicio: instante de abertura da sessao (padrao: primeiro heartbeat).
+    inicio: instante de inicio da AULA na linha do tempo (padrao: primeiro
+         heartbeat). Quem chega atrasado comeca FORA desde esse instante.
+    fechar_em: fecha a sessao neste instante (o fim da aula) mesmo sem
+         heartbeat ate la - o celular que parou de falar (app fechado,
+         bateria, rede). Depois de `silencio_s` sem mensagem o aluno conta
+         como fora da sala: sem mensagem nao ha prova de presenca.
 
     Retorna um Resultado com o estado no ultimo instante observado.
     """
@@ -220,6 +225,9 @@ def calcular(log, p, inicio=None):
     if not eventos:
         r.orcamento_restante_s = p.orcamento
         return r
+    if fechar_em is not None and fechar_em > eventos[-1][0]:
+        corte = min(eventos[-1][0] + silencio_s, fechar_em)
+        eventos = eventos + [(corte, FORA_DA_SALA), (fechar_em, FORA_DA_SALA)]
 
     t0 = eventos[0][0] if inicio is None else inicio
     fim_aula = t0 + p.duracao_aula

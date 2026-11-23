@@ -176,7 +176,7 @@ export default function AulaDoEstudante() {
         <Cartao estilo={{ borderColor: c.presente, borderWidth: 2 }}>
           <Titulo>{cmd.naTela.de === 'professor' ? 'O professor chamou' : 'Comando do servidor'}</Titulo>
           <Texto>{cmd.naTela.comando.texto}</Texto>
-          {cmd.lanterna && <Texto suave>A lanterna está piscando…</Texto>}
+          {cmd.lanternaAtiva && <Texto suave>A lanterna está piscando…</Texto>}
           {cmd.naTela.comando.tipo === 'chamar' && !cmd.naTela.respondido && (
             <Botao titulo="Estou aqui" onPress={cmd.responder} />
           )}
@@ -185,7 +185,10 @@ export default function AulaDoEstudante() {
         </Cartao>
       )}
       {/* A lanterna é o flash da câmera: precisa de uma câmera montada (1 px). */}
-      {cmd.lanterna && <CameraView style={{ width: 1, height: 1, opacity: 0 }} enableTorch facing="back" />}
+      {cmd.lanternaAtiva && (
+        <CameraView style={{ width: 1, height: 1, opacity: 0 }} enableTorch={cmd.lanterna} facing="back"
+          onCameraReady={cmd.cameraPronta} onMountError={(e) => cmd.cameraErro(e.message)} />
+      )}
 
       {/* ---------------- identificação (Marco 4) ---------------- */}
       {cadastrado === null && (
@@ -254,7 +257,9 @@ export default function AulaDoEstudante() {
           <Titulo>Sensores do celular</Titulo>
           <Texto suave tamanho={13}>
             A cada 5 s, junto com o heartbeat, vai assinado para o broker: o quanto o celular se mexeu
-            (acelerômetro) e a bateria.
+            (acelerômetro e giroscópio), os passos (andou durante a aula?), a pressão do ar (barômetro: mesmo
+            andar da turma?), o campo magnético (magnetômetro: mesma sala?), a luz ambiente (celular guardado
+            ou sobre a mesa) e a bateria.
           </Texto>
           {ap.sensores.disponivel === false && <Texto>Este celular não tem acelerômetro.</Texto>}
           {ap.sensores.enviado?.acelerometro && (
@@ -274,6 +279,38 @@ export default function AulaDoEstudante() {
               {ap.sensores.enviado.bateria.carregando ? ' (carregando)' : ''}
             </Texto>
           )}
+          {ap.sensores.enviado?.giroscopio && (
+            <Texto>
+              Giroscópio: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.giroscopio.rotacao, 2)} rad/s</Text>
+            </Texto>
+          )}
+          {ap.sensores.enviado?.barometro && (
+            <Texto>
+              Barômetro: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.barometro.hPa, 1)} hPa</Text>
+            </Texto>
+          )}
+          {ap.sensores.enviado?.luz && (
+            <Texto>
+              Luz: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.luz.lux, 0)} lx</Text>
+              {ap.sensores.enviado.luz.lux < 5 ? ' — no escuro (bolso ou mochila)' : ''}
+            </Texto>
+          )}
+          {ap.sensores.enviado?.passos && (
+            <Texto>
+              Passos: <Text style={{ fontWeight: '700' }}>{ap.sensores.enviado.passos.passos}</Text>
+              {ap.sensores.enviado.passos.passos > 0 ? ` (${ap.sensores.enviado.passos.porMinuto} por minuto — andando)` : ' — parado no lugar'}
+            </Texto>
+          )}
+          {ap.sensores.enviado?.magnetometro && (
+            <Texto>
+              Campo magnético: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.magnetometro.uT, 1)} µT</Text>
+            </Texto>
+          )}
+          <Texto suave tamanho={12}>
+            sensores neste celular: acelerômetro{ap.sensores.outros.giroscopio ? ', giroscópio' : ''}
+            {ap.sensores.outros.passos ? ', passos' : ''}{ap.sensores.outros.barometro ? ', barômetro' : ''}
+            {ap.sensores.outros.magnetometro ? ', magnetômetro' : ''}{ap.sensores.outros.luz ? ', luz' : ''}, bateria
+          </Texto>
           <Texto suave tamanho={12}>leituras enviadas: {ap.envio.sensores}</Texto>
         </Cartao>
       )}

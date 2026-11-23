@@ -7,25 +7,43 @@ o caminho seguro (TLS, senha por papel, toda mensagem assinada). O Marco 4 fecha
 atuador, banco temporal, relatório para o professor, testes de falha e documentação para
 reproduzir tudo do zero.**
 
-> **Outros documentos:** instalação passo a passo em [`INSTALACAO.md`](INSTALACAO.md) ·
-> como funciona por dentro em [`MANUAL-TECNICO.md`](MANUAL-TECNICO.md) ·
-> roteiro do vídeo em [`GUIA.md`](GUIA.md) ·
-> segurança (herdada do Marco 3) em [`../marco-03/README.md`](../marco-03/README.md).
+## Entregas do Marco 4 — onde está cada uma
+
+| Entrega (Orientações do Marco 4) | Onde |
+|---|---|
+| **Aplicativo móvel** — APK instalável, integrado, com sensores do celular | APK pronto: [`presenca-m4.apk`](presenca-m4.apk) · código: [`app/`](app/) · como gerar: [`INSTALACAO.md` §4](INSTALACAO.md#4-app-do-celular-gerar-o-apk-a-partir-do-código) |
+| **Persistência de dados** — temporal, preservada após reiniciar | [`banco/schema.sql`](banco/schema.sql) (PostgreSQL 16 + TimescaleDB 2.17) · [§3](#3-persistência-eventos-e-dados-processados) |
+| **Testes automatizados** — comandos, módulos cobertos, resultados | [§5](#5-testes-falhas-e-recuperação) · [`documentacao/testes.md`](documentacao/testes.md) (teste → módulo → requisito, com a saída) |
+| **Documentação técnica de implantação** | [`INSTALACAO.md`](INSTALACAO.md) (dependências, versões, compilação, credenciais de teste, banco, ordem de execução) · [`MANUAL-TECNICO.md`](MANUAL-TECNICO.md) |
+| **Relatório técnico** — artigo ABNT de 10 a 15 páginas | [`documentacao/artigo-presenca.pdf`](documentacao/artigo-presenca.pdf) |
+| Painel web do professor (administração fora do app) | `http://127.0.0.1:8090/` · [§3 Painel](#painel-web-do-professor) |
+| Diagrama, contratos | diagrama abaixo e no artigo · [`contrato/v1/`](contrato/v1/) (JSON Schema de cada mensagem) |
+| Atendimento ao feedback do Marco 3 | [tabela abaixo](#atendimento-ao-feedback-do-marco-3) |
+| Contribuições individuais, limitações, uso de IA | [`USO-DE-IA.md`](USO-DE-IA.md) · [Limites declarados](#limites-declarados) |
+| Vídeo do Marco 4 (até 15 min) | link: *(a publicar)* |
+
+Segurança (Marco 3) em [`../marco-03/README.md`](../marco-03/README.md).
 
 ```
   âncora anc-pc-1 (notebook) ─┐  Bluetooth: token HMAC a cada 12 s
                               ▼
   celular do aluno (app Presença M4) ── heartbeat v3 + sensor a cada 5 s, assinados ──┐
-    · mede o sinal da âncora, lê acelerômetro e bateria                                │
+    · mede o sinal da âncora; lê 7 sensores (IMU, passos, barômetro, magnetômetro...)  │
     · roda em segundo plano, com a tela apagada                                        ▼
     · executa comandos (vibrar, chamar, lanterna) e confirma        broker EMQX Cloud (TLS + senha)
                                                                                        │
   celular do professor (mesmo app, área do administrador)                              ▼
-    · publica a turma, calibra, inicia a aula                 servidor de permanência (Python)
-    · vê o relatório, exporta CSV, manda comandos       ◄──── · decide PRESENTE / tolerância / FORA
-                                                              · grava tudo no PostgreSQL + TimescaleDB
-                                                              · API e página de relatório (porta 8090)
+    · publica a turma, calibra a 1 m, inicia a aula           servidor de permanência (Python)
+                                                              · decide PRESENTE / tolerância / FORA
+  navegador do professor ── login ──► PAINEL WEB  ◄────────── · grava tudo no PostgreSQL + TimescaleDB
+    · relatório, histórico, CSV/PDF, comandos, LGPD           · painel web + API (porta 8090)
 ```
+
+**Dois produtores, decisão e resposta:** a âncora (token) e o celular (sinal + sensores)
+produzem; o servidor decide (regra com estado e tempo: persistência de 30 s, orçamento de
+ausência de 15 min, requalificação) e responde ao celular (estado, avisos, comandos) e ao
+professor (painel). **Mudança de contexto:** o aluno sai da sala → o estado passa a
+"fora (tolerância)", o celular recebe o aviso, o painel mostra; volta → requalifica.
 
 ## O que o professor pediu, e onde está
 
@@ -36,19 +54,40 @@ Respostas do professor às perguntas do grupo, organizadas pelos seis eixos do M
 | 1 · Fluxo completo | âncora → celular → broker → servidor → banco → relatório, de ponta a ponta | [§1](#1-fluxo-completo-e-integração) | feito e testado (celulares simulados pelo broker real; no vídeo, um celular de verdade junto com um simulado) |
 | 1 · Fluxo completo | **2 âncoras**, testar com **2 celulares**, demo de **2 min** | [§1](#1-fluxo-completo-e-integração) | **1 âncora** (o notebook), por decisão do Marco 4: o sistema aceita várias (limiar por âncora, com teste) e o sketch da ESP32 está pronto como extensão. **2 celulares**: o de verdade + um simulado na mesma aula. Demo de 2 min: feito |
 | 1 · Fluxo completo | **heartbeat a cada 5 s** | `INTERVALO_HEARTBEAT_MS = 5000` (app) · `intervalo_heartbeat_s: 5` (servidor) | feito |
-| 2 · App móvel | app lê **pelo menos 1 sensor** do celular e o dado vai ao broker | [§2](#2-o-app-móvel-e-a-contribuição-dele) | acelerômetro + bateria, contrato `presenca.sensor.v1` |
+| 2 · App móvel | app lê **sensores** do celular e o dado vai ao broker | [§2](#2-o-app-móvel-e-a-contribuição-dele) | **acelerômetro, giroscópio, contador de passos, barômetro, magnetômetro, luz ambiente e bateria**, contrato `presenca.sensor.v1` |
 | 2 · App móvel | **atuador** = operação enviada ao celular | [§2](#2-o-app-móvel-e-a-contribuição-dele) | vibrar, chamar ("Estou aqui"), lanterna; com confirmação assinada |
 | 2 · App móvel | funcionar em **segundo plano**, tela apagada | [§2](#2-o-app-móvel-e-a-contribuição-dele) | serviço em primeiro plano do Android |
-| 2 · App móvel | admin dentro do app | área do administrador | feito |
+| 2 · App móvel | admin **separado, web** | [painel web](#painel-web-do-professor) com login; no app fica só o que precisa do celular na sala (publicar a turma, calibrar a 1 m, iniciar a aula) | feito |
 | 3 · Persistência | banco **temporal e normal — PostgreSQL**; guardar **todos** os eventos e comprimir | [§3](#3-persistência-eventos-e-dados-processados) | PostgreSQL 16 + TimescaleDB 2.17 |
 | 3 · Persistência | **LGPD** | [§3](#lgpd) | nome à parte, pseudônimo nos eventos, direito de eliminação |
 | 3 · Persistência | **API de consulta** ("é bom") | [§3](#api-de-consulta) | API HTTP + página de relatório |
-| 3 · Persistência | **relatório de presença** para o professor, com exportação | [§3](#relatório-do-professor) | no app (CSV compartilhável) e no navegador |
+| 3 · Persistência | **relatório de presença** para o professor, com exportação | [§3](#relatório-do-professor) | painel web (CSV e impressão em PDF) e no app (CSV compartilhável) |
 | 4 · Arquitetura | mudanças desde o Marco 3 | [§4](#4-o-que-mudou-na-arquitetura-desde-o-marco-3) | — |
-| 5 · Testes e falhas | testes **unitários e de funcionalidade**; tratamento de falhas e recuperação | [§5](#5-testes-falhas-e-recuperação) | 81 testes no servidor, 38 no app, teste ao vivo de falhas |
+| 5 · Testes e falhas | testes **unitários e de funcionalidade**; tratamento de falhas e recuperação | [§5](#5-testes-falhas-e-recuperação) | 97 testes no servidor, 41 no app, teste ao vivo de falhas |
 | 6 · Documentação | **instalação + manual técnico**; gerar o app a partir do código | [`INSTALACAO.md`](INSTALACAO.md) · [`MANUAL-TECNICO.md`](MANUAL-TECNICO.md) | feito |
 | 6 · Documentação | **Docker** ("é bom") | [`docker-compose.yml`](docker-compose.yml) | opcional: há também o banco portátil, sem Docker |
-| — | credenciais para o professor testar | usuário próprio no broker, enviado pelo e-mail institucional | — |
+| — | credenciais para o professor testar | usuário próprio no broker, enviado pelo e-mail institucional; a senha do painel web é gerada pelo `configurar.py` | — |
+
+### Atendimento ao feedback do Marco 3
+
+Registro pedido nas Orientações: apontamento → alteração → evidência → situação.
+
+| Apontamento (feedback do Marco 3) | Alteração | Evidência | Situação |
+|---|---|---|---|
+| heartbeat de 5 s (era 0,5 s) | app e servidor a cada 5 s, também com a tela apagada | `app/src/lib/config.ts` (`INTERVALO_HEARTBEAT_MS`), `servidor/config.exemplo.json` | atendido |
+| app acessar sensor do celular e o dado ir ao broker | 7 sensores no `presenca.sensor.v1`, gravados na hypertable `sensores` e usados no relatório | `test_giroscopio_barometro_e_luz_sao_gravados`, `test_passos_e_magnetometro_sao_gravados`, `test_relatorio_marca_quem_andou...`; testes do app | atendido |
+| atuador = operação enviada ao celular | vibrar, chamar, lanterna, com confirmação assinada | `test_comando_sai_assinado_e_dentro_do_contrato`, `test_confirmacao_do_celular_fecha_o_laco`; painel → botões por aluno | atendido |
+| app em segundo plano, tela apagada | serviço em primeiro plano do Android | teste com o celular real (vídeo) | atendido (verificação manual) |
+| admin separado, web | painel web com login; credencial no servidor, fora do APK | `servidor/painel/`, `testes/test_painel.py` | atendido |
+| banco temporal + normal, PostgreSQL; guardar todos os eventos e comprimir | PostgreSQL + TimescaleDB, compressão após 7 dias | `banco/schema.sql`, `test_pg_*` | atendido |
+| validar LGPD | pseudônimo, nome à parte, eliminação completa (banco, log, broker), retenção 180 dias | `test_apagar_aluno_remove_tudo_dele_e_so_dele` | atendido |
+| dados consultáveis por tela/API | painel web + API HTTP | `testes/test_painel.py` | atendido |
+| relatório da turma com exportação | painel (CSV, PDF pela impressão) e app (CSV) | `test_csv_abre_no_excel_em_portugues` | atendido |
+| testar com 2 celulares | o celular de verdade + um simulado na mesma aula | cena 4 do vídeo | atendido |
+| 2 âncoras | **1 âncora (o notebook)**; a regra e o protocolo aceitam várias (teste com 2); ESP32 pronta como extensão | `test_duas_ancoras_perto_de_qualquer_uma_e_dentro` | **pendência declarada**: decisão do Marco 4; impacto: sem trilateração, regra por região |
+| testes unitários e de funcionalidade | 97 + 41 testes automatizados | `documentacao/testes.md` | atendido |
+| instalação + manual técnico; gerar o app do código; Docker | `INSTALACAO.md`, `MANUAL-TECNICO.md`, `gerar-apk.ps1`, `docker-compose.yml` | — | atendido |
+| relatório do projeto | artigo ABNT | `documentacao/artigo-presenca.pdf` | atendido |
 
 ---
 
@@ -68,7 +107,10 @@ Uma aula, do começo ao fim:
    sobre o log** (nunca soma ao vivo); manda ao celular o estado e os avisos (assinados);
    grava cada mensagem, aceita ou recusada, no banco.
 5. O **relatório** da turma é refeito a cada 5 s, publicado retido no broker (o app do professor
-   lê) e servido em `http://127.0.0.1:8090/`.
+   lê) e mostrado no **painel web** (`http://127.0.0.1:8090/`).
+6. Quem **chega atrasado** conta a partir do início da aula (o id da aula traz o horário em que o
+   professor a iniciou), e quem **some** (app fechado, bateria, rede) tem a aula fechada pelo
+   servidor no fim, com presente/falta, em vez de ficar "em andamento" para sempre.
 
 **Uma âncora: o notebook.** No Marco 4 a sala tem uma âncora, `anc-pc-1`
 ([`ancora/ancora.py`](ancora/ancora.py)). Com menos de 3 âncoras não há trilateração: vale a região
@@ -91,16 +133,26 @@ App **Presença M4** (React Native/Expo, Android), em [`app/`](app/). O celular 
 | O que o celular faz | Como |
 |---|---|
 | mede o sinal da âncora e decide "perto / longe" | Bluetooth (BLE), limiar calibrado a 1 m (um por âncora, se houver mais) |
-| **lê sensores** e manda ao broker | acelerômetro (variância do movimento: o celular ficou parado a aula toda?) e bateria (nível, carregando) → `presenca.sensor.v1` a cada 5 s |
+| **lê sensores** e manda ao broker | `presenca.sensor.v1` a cada 5 s, assinado: **acelerômetro** e **giroscópio** (o celular se mexe ou ficou largado?), **barômetro** (pressão do ar: está no mesmo andar que a turma?), **contador de passos** (andou no meio da aula?), **magnetômetro** (mesmo lugar que a turma?), **luz ambiente** (guardado no bolso/mochila ou sobre a mesa) e **bateria** (explica um silêncio) |
 | **atua** quando o professor manda | `presenca.comando.v1`: **vibrar**, **chamar** (notificação com "Estou aqui"), **lanterna** (pisca 6 vezes). Responde com `presenca.comando.ack.v1` assinado: *executado*, *respondido*, *recusado* ou *vencido* |
 | roda em **segundo plano**, com a tela apagada | serviço em primeiro plano do Android, que mantém o relógio do heartbeat. Ele usa o serviço de localização só porque o Android exige isso para um serviço desse tipo; **a localização é descartada** (GPS foi rejeitado no projeto). Com o app em segundo plano, a busca Bluetooth usa filtro do fabricante (`0xFFFF` + `PRS1`), que o Android permite |
 | guarda o que não conseguiu enviar | fila local de 72 heartbeats (6 min) reenviada quando a rede volta, marcada `bufferizado` |
 | informa nome e matrícula **uma vez** | `presenca.cadastro.v1`, publicado **retido** no broker: chega ao servidor mesmo se ele estiver fora do ar na hora |
-| (professor) relatório e comandos | tela de relatório com exportação **CSV** (compartilhar por WhatsApp, e-mail, Drive) e botões Vibrar / Chamar / Lanterna por aluno, com o retorno de cada um |
+| (professor) o que precisa do celular na sala | publicar a turma (assinada), **calibrar a 1 m** (só o celular mede o sinal), iniciar a aula. O app também mostra o relatório e exporta CSV; a administração completa fica no painel web |
 
-Por que o acelerômetro: empréstimo de aparelho (um colega leva o celular de quem faltou) é um
-limite conhecido do projeto. Um celular **parado a aula inteira** é um sinal para o professor
-revisar. O relatório marca "celular parado", sem punir sozinho.
+Por que cada sensor:
+
+| Sensor | Pergunta que ajuda a responder | Como aparece no painel |
+|---|---|---|
+| acelerômetro + giroscópio | o celular está com alguém ou largado sobre a mesa? (empréstimo de aparelho é um limite do projeto) | "celular parado a aula toda" · "giro 0,4 rad/s" |
+| barômetro | o celular está no mesmo andar que a turma? (o token repassado para quem está em outra sala do prédio) | "mesmo andar da turma" / **"outro andar"** (pressão > 0,35 hPa ≈ 3 m longe da mediana da turma na aula) |
+| contador de passos | o aluno andou no meio da aula (saiu ou chegou)? A cadência, em passos por minuto, é a "velocidade" que dá para medir sem GPS | "não andou" / **"64 passos · até 110/min"** (20 passos ou mais = andou) |
+| magnetômetro | o celular está no mesmo lugar que a turma? Cada sala tem uma "assinatura" magnética (vigas de aço, fiação) | "mesmo campo da turma" / **"outro lugar"** (mais de 10 µT da mediana da turma na aula) |
+| luz ambiente | o celular está guardado (bolso, mochila) ou exposto na mesa? | "celular guardado (escuro)" / "320 lx" |
+| bateria | um silêncio é bateria ou saída? | "bateria 12 %" · `SILÊNCIO … provável BATERIA` no servidor |
+
+Os sensores são **indícios para a revisão do professor**: não mudam o resultado sozinhos (a
+regra de presença é o sinal da âncora + o token). Celular sem algum sensor manda `null` nele.
 
 ## 3. Persistência: eventos e dados processados
 
@@ -130,18 +182,36 @@ revisar. O relatório marca "celular parado", sem punir sozinho.
 |---|---|
 | minimização | os eventos guardam só o **pseudônimo** (`tok-` + hash da chave pública); nunca MAC, IMEI ou localização |
 | separação | nome e matrícula ficam na tabela `identificacao`, à parte do histórico |
-| direito de eliminação (art. 18, VI) | `DELETE /api/alunos/<aluno>` apaga tudo daquele pseudônimo (eventos, sensores, sessões, comandos, identificação) **e** o cadastro retido no broker |
+| direito de eliminação (art. 18, VI) | botão **Apagar dados (LGPD)** no painel (ou `DELETE /api/alunos/<aluno>`): apaga tudo daquele pseudônimo — eventos, sensores, sessões, comandos e identificação **numa transação só**, as linhas dele no `recebidos.log`, o cadastro e o estado retidos no broker — e republica o relatório da turma sem ele |
 | retenção limitada | 180 dias |
 | segurança | TLS, senha por papel, toda mensagem assinada (Marco 3); o banco só escuta em `localhost` |
 
+### Painel web do professor
+
+`http://127.0.0.1:8090/` ([`servidor/painel/`](servidor/painel/) + [`servidor/api.py`](servidor/api.py)).
+A administração fica **separada do aplicativo**: a credencial do professor (`painel` em
+`segredos.json`, gerada pelo `configurar.py`) mora no servidor e nunca vai para o APK.
+
+| Tela | O que tem |
+|---|---|
+| Entrar | usuário e senha; sessão por cookie `HttpOnly`/`SameSite=Strict` de 8 h; 5 erros seguidos = 1 min de espera |
+| Visão geral | banco, broker, fila de gravação, âncora, celulares em silêncio; as turmas |
+| Turma | cada aula (a ao vivo atualiza a cada 5 s): percentual em anel, situação, resultado, sensores, botões **Vibrar / Chamar / Lanterna**, **Histórico**, **Apagar dados (LGPD)**; **Exportar CSV** e **Imprimir / salvar em PDF** |
+| Histórico do aluno | todas as aulas daquele pseudônimo |
+| Segurança | mensagens recusadas (motivo e detalhe), comandos enviados e a confirmação de cada um, tamanho das hypertables |
+
+Sem login, a API responde **401** e nenhuma operação acontece (comando, apagamento): é a
+"rejeição de operação fora da permissão" pedida nas verificações (`testes/test_painel.py`).
+
 ### API de consulta
 
-[`servidor/api.py`](servidor/api.py), em `http://127.0.0.1:8090`:
+Mesma porta. Com login (cookie) ou, para scripts, `Authorization: Bearer <senha do painel>`:
 
 | Método e caminho | Devolve |
 |---|---|
-| `GET /` | página do relatório (atualiza a cada 5 s) |
-| `GET /api/saude` | banco online?, fila de gravação, broker conectado, aulas abertas, celulares em silêncio, âncoras mudas |
+| `GET /api/saude` (público) | banco online?, fila de gravação, broker conectado, aulas abertas, celulares em silêncio, âncoras mudas |
+| `GET /api/turmas` | turmas com aulas registradas |
+| `GET /api/seguranca` · `GET /api/banco` | recusas e comandos recentes · hypertables e tamanho |
 | `GET /api/turmas/<TURMA>/relatorio` | relatório da turma (`presenca.relatorio.v1`) |
 | `GET /api/turmas/<TURMA>/relatorio.csv` | o mesmo em CSV (abre direto no Excel em português) |
 | `GET /api/alunos/<aluno>/historico` | as aulas daquele aluno |
@@ -151,8 +221,9 @@ revisar. O relatório marca "celular parado", sem punir sozinho.
 ### Relatório do professor
 
 Por aula e por aluno: nome, matrícula, situação, percentual, resultado (presente / falta / em
-andamento), tempo dentro, saídas perdoadas, número de mensagens, **celular parado** e última
-bateria. No app (tela Relatório, com **Exportar lista da turma (CSV)**) e no navegador.
+andamento), tempo dentro, saídas perdoadas, número de mensagens, **celular parado**, última
+bateria, rotação média, pressão e **outro andar**, luz e **guardado no escuro**. No painel web
+(CSV e PDF) e no app (CSV).
 
 ## 4. O que mudou na arquitetura desde o Marco 3
 
@@ -164,7 +235,10 @@ bateria. No app (tela Relatório, com **Exportar lista da turma (CSV)**) e no na
 | log em arquivo | **PostgreSQL + TimescaleDB**, com fila de gravação | persistência pedida; aguentar banco fora |
 | estado só em memória | aula **recuperada do banco** quando o servidor reinicia | o acumulador é derivado do log: recuperar = reler o log |
 | atuação = aviso/vibração automáticos | + **comandos do professor** (vibrar, chamar, lanterna) com **confirmação assinada** | pedido do professor (atuador) |
-| — | sensores do celular (acelerômetro, bateria) | pedido do professor |
+| — | sensores do celular (acelerômetro, giroscópio, passos, barômetro, magnetômetro, luz, bateria) | pedido do professor |
+| admin só no app (PIN local) | **painel web** com login; credencial no servidor | feedback do Marco 3: "separado web admin"; credenciais administrativas fora do aplicativo |
+| sessão começava no 1º heartbeat e só fechava com heartbeat depois do fim | começa no **início da aula** (atrasado conta como fora) e o servidor **fecha** a aula de quem sumiu | resultado certo para quem chega tarde ou fecha o app |
+| token de qualquer âncora com segredo | só de âncora **da sala** | âncora fora da sala não prova presença nela |
 | — | silêncio do celular: o servidor diz se é **provável bateria** (última leitura ≤ 5 % e sem carregar) | distinguir bateria de saída sem adivinhar pelo sinal |
 | — | **âncora muda**: os celulares falam, mas ninguém ouve a âncora há 15 s | âncora desligada ou sem energia |
 | — | cadastro (nome) e relatório (retidos no broker), API HTTP | relatório para o professor |
@@ -173,13 +247,17 @@ bateria. No app (tela Relatório, com **Exportar lista da turma (CSV)**) e no na
 ## 5. Testes, falhas e recuperação
 
 ```powershell
-cd servidor ; python -m pytest testes -q     # 81 passed (com o banco ligado; sem ele, os de PostgreSQL são pulados)
-cd ..\app ; npm test                          # 38 pass
+cd servidor ; python -m pytest testes -q     # 97 passed (com o banco ligado; sem ele, os 5 de PostgreSQL são pulados)
+cd ..\app ; npm test                          # 41 pass
 ```
 
 **Unitários:** regra de permanência, contratos (JSON Schema), assinatura, token,
 relatório, CSV, sensores, comandos, turma.
-**De funcionalidade:** aula inteira com 2 alunos; aula nova = sessão nova; reinício do
+Teste por teste, com o módulo e o requisito que cobre: [`documentacao/testes.md`](documentacao/testes.md).
+
+**De funcionalidade:** aula inteira com 2 alunos; aula nova = sessão nova; quem chega atrasado
+conta desde o início da aula; quem some tem a aula fechada no fim; painel web (sem login = 401,
+senha errada, bloqueio após 5 erros, comando com login); reinício do
 servidor no meio da aula (o resultado é **igual** ao de não ter reiniciado); repetida continua
 repetida depois de reiniciar; aviso não é reenviado; comando assinado, confirmação e
 confirmação forjada recusada; cadastro em nome de outro recusado; eliminação LGPD; e, contra
@@ -193,7 +271,7 @@ não atrasa as mensagens) e leitura travada (desiste em 3 s).
 | servidor morto aos 35 s, religado aos 47 s | `↺ RECUPERADA … mensagens relidas do banco`; a aula continuou de onde estava; os nomes voltaram pelos cadastros retidos |
 | banco **congelado** por 20 s ([`ataques/travar_banco.py`](ataques/travar_banco.py)) | gravações na fila, nenhuma mensagem recusada, nenhum alarme falso; tudo gravado quando ele voltou |
 | celular que para de mandar | `SILÊNCIO` depois de 15 s ("provável BATERIA" se a última leitura era ≤ 5 %); nada é decidido sem mensagem |
-| âncora desligada | `ÂNCORA MUDA` |
+| âncora desligada (com o celular de verdade; o simulado não depende da âncora) | `ÂNCORA MUDA` depois de 15 s; teste automatizado `test_ancora_que_ninguem_ouve_e_avisada`. Com um celular **simulado** rodando o aviso não aparece, porque o simulado calcula o token direto do segredo |
 | sem rede no celular | fila local de 6 min, reenviada e aceita como `bufferizado` |
 | ataques (Marco 3) | [`ataques/ataques.py`](ataques/ataques.py): sem senha, sem assinatura, identidade trocada, token vencido, repetição, estado e turma falsos — todos recusados |
 
@@ -217,7 +295,9 @@ marco-04/
 ├── subir.ps1        liga banco + servidor + âncora (sem Docker)
 ├── desligar.ps1     desliga tudo o que o subir.ps1 ligou
 ├── banco/           schema.sql (PostgreSQL + TimescaleDB) · banco.ps1 (banco portátil)
-├── servidor/        servidor.py · permanencia.py · seguranca.py · banco.py · api.py · relatorio.py · testes/
+├── servidor/        servidor.py · permanencia.py · seguranca.py · banco.py · api.py · relatorio.py · painel/ · testes/
+├── documentacao/    artigo-presenca.pdf (artigo ABNT) · testes.md
+├── presenca-m4.apk  o aplicativo pronto para instalar
 ├── ancora/          ancora.py (âncora anc-pc-1 no notebook) · escutar.py (medição)
 ├── esp32-ancora/    extensão: a mesma âncora numa ESP32 (anc-pc-2), fora da demo do Marco 4
 ├── app/             app "Presença M4" (React Native/Expo)
@@ -241,3 +321,16 @@ marco-04/
 - Uma âncora só: não há trilateração (a pertinência ao polígono só vale com 3 ou mais) e, se o
   notebook desligar, ninguém é contado (o servidor avisa `ÂNCORA MUDA`).
 - O servidor e a âncora do notebook precisam de relógio certo.
+- **Servidor fora do ar:** o app publica com QoS 0 e o servidor usa sessão limpa; os heartbeats
+  publicados enquanto o servidor está parado (com o celular conectado ao broker) **se perdem**. A
+  aula é recuperada do banco quando ele volta, mas esse intervalo conta como sem mensagem.
+- **Fila do celular:** um heartbeat marcado `bufferizado` aceita token de até 6 min atrás (o
+  tamanho da fila). Quem anotou tokens na sala poderia reenviá-los de fora por até 6 min —
+  troca consciente para não recusar o que ficou preso sem rede.
+- **Celular simulado:** calcula o token a partir do segredo da âncora (não ouve o Bluetooth); serve
+  para carga e para o segundo celular da demonstração, não para provar o rádio.
+- **Sensores:** o celular não tem termômetro de ar (a única temperatura é a da bateria, que mede o próprio aparelho) nem velocidade sem GPS (rejeitado no projeto): a cadência de passos faz esse papel. O contador de passos do celular só começa a contar depois de uns 10 passos seguidos (filtro do próprio Android contra balanço da mão): no teste real, uma saída de 5 m não gerou passos, e foi a perda do sinal da âncora que mostrou a saída. São indícios, não prova; o barômetro compara celulares diferentes (cada um com seu
+  erro, ~0,1–1 hPa), por isso a comparação é com a mediana da turma, e só com 2 ou mais celulares.
+- **Energia:** heartbeat de 5 s + varredura Bluetooth contínua gastam bateria do celular (não
+  medido em aula inteira); a âncora do notebook depende da tomada/bateria do notebook.
+- **Painel web:** escuta só em `127.0.0.1` (sem HTTPS, que só faria sentido exposto na rede).

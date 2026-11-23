@@ -42,6 +42,7 @@ Durante a execucao (sempre com Enter):
 
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -159,6 +160,22 @@ def carregar_validadores():
     return v
 
 
+def inicio_da_aula_ms(aula_id):
+    """Horario de inicio contido no id da aula (ver app/src/lib/turma.ts)."""
+    if not aula_id:
+        return None
+    m = re.fullmatch(r"demo-(\d{12,14})", aula_id)
+    if m:
+        return int(m.group(1))
+    m = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})-(\d{2})(\d{2})", aula_id)
+    if m:
+        try:
+            return int(datetime(*map(int, m.groups())).timestamp() * 1000)
+        except ValueError:
+            return None
+    return None
+
+
 def agora_ms():
     return int(time.time() * 1000)
 
@@ -178,6 +195,7 @@ class Sessao:
         self.lacunas = {}             # bootId -> sequencias que faltam
         self.deslocamento = {}        # bootId -> segundos somados a eventTimeMs
         self.inicio = None
+        self.offset_parede = None     # relogio de parede - linha do tempo (s)
         self.avisos_enviados = set()
         self.encerrada = False
         self.recuperada = False
@@ -240,6 +258,9 @@ def reconstruir(linha, eventos, p):
         s.maior_seq[boot] = max(s.maior_seq.get(boot, 0), e["sequencia"])
         s.deslocamento[boot] = e["t_linha"] - carga["eventTimeMs"] / 1000.0
         s.log.append({"t": e["t_linha"], "classe": e["classe"]})
+        if e.get("recebido_em") is not None and e["classificacao"] != "atrasado":
+            off = e["recebido_em"].timestamp() - e["t_linha"]
+            s.offset_parede = off if s.offset_parede is None else min(s.offset_parede, off)
     if not s.log:
         return None
     if s.inicio is None:
@@ -403,7 +424,7 @@ class Servidor:
             if a["rssi"] is None:
                 continue                       # nao ouviu: nao ha o que provar
             segredo = self.segredos.get("ancoras", {}).get(a["id"])
-            if segredo is None:
+            if segredo is None or a["id"] not in self.sala.ancoras:
                 raise Recusa("ÂNCORA DESCONHECIDA", f"{a['id']} não é desta sala")
             if not token_valido(segredo, a["id"], a.get("token"), atras=atras):
                 raise Recusa("TOKEN VENCIDO",
@@ -492,8 +513,11 @@ class Servidor:
         s.contagem["aceitos"] += 1
 
         t = s.linha_do_tempo(boot, dado["eventTimeMs"])
+        if not dado.get("bufferizado"):
+            off = time.time() - t
+            s.offset_parede = off if s.offset_parede is None else min(s.offset_parede, off)
         if s.inicio is None:
-            s.inicio = t
+            s.inicio = self._inicio_da_aula(s.aula_id, t, s.offset_parede)
         classe, pos = classificar(dado, self.sala)
         s.log.append({"t": t, "classe": classe})
 
@@ -529,6 +553,8 @@ class Servidor:
             s = self.sessao                      # a sessao aberta ao conectar
             s.aluno, s.turma, s.aula_id = aluno, turma, aula_id
         elif s is None or nova_aula or (s.encerrada and boot not in s.deslocamento):
+            if s is not None and not s.encerrada:
+                self._fechar_sessao(s, "começou outra aula")
             s = Sessao(aluno, turma, aula_id)
             self.sessao = s
             self._cabecalho_sessao()
@@ -551,18 +577,31 @@ class Servidor:
         ac, bat = dado.get("acelerometro"), dado.get("bateria")
         if bat:
             self.bateria[dado["aluno"]] = (bat["nivel"], bat["carregando"])
+        gi, ba, luz = dado.get("giroscopio"), dado.get("barometro"), dado.get("luz")
+        pa, mg = dado.get("passos"), dado.get("magnetometro")
         self.banco.sensor({
             "recebido_em": recebido_em, "aluno": dado["aluno"], "turma": dado["turma"],
             "sensor_id": dado["sensorId"],
             "movimento": ac["movimento"] if ac else None, "parado": ac["parado"] if ac else None,
             "bateria": bat["nivel"] if bat else None, "carregando": bat["carregando"] if bat else None,
+            "rotacao": gi["rotacao"] if gi else None,
+            "pressao_hpa": ba["hPa"] if ba else None,
+            "luz_lux": luz["lux"] if luz else None,
+            "passos": pa["passos"] if pa else None,
+            "cadencia": pa["porMinuto"] if pa else None,
+            "campo_ut": mg["uT"] if mg else None,
             "carga": dado,
         })
         if not self.quieto and self.cfg.get("mostrar_sensores", True):
             mov = "sem acelerômetro" if not ac else (
                 "parado" if ac["parado"] else f"mexendo ({num(ac['movimento'], 3)} g)")
             b = "" if not bat else f" · bateria {round(bat['nivel'] * 100)} %" + (" carregando" if bat["carregando"] else "")
-            print(f"{CINZA}  sensor   {dado['aluno']}: {mov}{b}{RESET}")
+            g = "" if not gi else f" · giro {num(gi['rotacao'], 2)} rad/s"
+            pr = "" if not ba else f" · {num(ba['hPa'], 1)} hPa"
+            lx = "" if not luz else f" · luz {num(luz['lux'], 0)} lx"
+            ps = "" if not pa else (f" · {pa['passos']} passos ({pa['porMinuto']}/min)" if pa["passos"] else " · 0 passos")
+            mt = "" if not mg else f" · {num(mg['uT'], 0)} µT"
+            print(f"{CINZA}  sensor   {dado['aluno']}: {mov}{g}{ps}{b}{pr}{mt}{lx}{RESET}")
 
     # -- cadastro (nome e matricula, LGPD) -----------------------------------
     def _processar_cadastro(self, payload, recebido_em, topico, retido=False):
@@ -584,16 +623,42 @@ class Servidor:
                           + (" (retido no broker)" if retido else ""))
 
     def esquecer_aluno(self, aluno):
-        """LGPD art. 18, VI: apaga do banco, da memoria e o cadastro retido no broker.
+        """LGPD art. 18, VI: apaga o aluno de TODO lugar onde o servidor o guarda:
+        banco (uma transacao so), memoria, recebidos.log, e os retidos no broker
+        (cadastro e estado); o relatorio das turmas dele e republicado sem ele.
         Le/apaga no banco SEM a trava (pode demorar). Devolve as linhas apagadas ou None."""
+        turmas = self.banco.turmas_do_aluno(aluno) or []
         n = self.banco.apagar_aluno(aluno)
+        if n is None:
+            return None
         with self.trava:
-            self.sessoes.pop(aluno, None)
+            s = self.sessoes.pop(aluno, None)
+            if s is not None and s.turma:
+                turmas.append(s.turma)
             self.ultimo_contato.pop(aluno, None)
             self.chaves_vistas.pop(aluno, None)
+            self.silenciosos.discard(aluno)
+            self.bateria.pop(aluno, None)
+            self.turmas_sujas.update(t for t in turmas if t)
+            n["recebidos.log"] = self._apagar_do_log(aluno)
         if self.cliente is not None:
-            self.cliente.publish(f"{self.topico('cadastro')}/{aluno}", b"", qos=1, retain=True)
+            for nome in ("cadastro", "estado"):
+                self.cliente.publish(f"{self.topico(nome)}/{aluno}", b"", qos=1, retain=True)
         return n
+
+    def _apagar_do_log(self, aluno):
+        """Reescreve recebidos.log sem as linhas do aluno. Devolve quantas saíram."""
+        caminho = self.log.name
+        self.log.close()
+        try:
+            with open(caminho, encoding="utf-8") as f:
+                linhas = f.readlines()
+            ficam = [l for l in linhas if aluno not in l]
+            with open(caminho, "w", encoding="utf-8") as f:
+                f.writelines(ficam)
+            return len(linhas) - len(ficam)
+        finally:
+            self.log = open(caminho, "a", encoding="utf-8")
 
     # -- atuador (Marco 4) ---------------------------------------------------
     def enviar_comando(self, aluno, tipo, texto=None, validade_s=60):
@@ -706,11 +771,49 @@ class Servidor:
             self._publicar(f"{self.topico('relatorio')}/{turma}", rel, qos=1, retain=True)
 
     # -- vigia: silencio, ancora muda, banco, relatorio ----------------------
+    def _inicio_da_aula(self, aula_id, t, offset):
+        """Inicio da AULA na linha do tempo da sessao. O id da aula traz o
+        horario de inicio ("demo-<ms>" ou "AAAA-MM-DD-HHMM"); quem chega
+        atrasado comeca a contar dali, FORA. Sem relogio de parede (primeira
+        mensagem veio da fila) ou com id sem horario: o primeiro heartbeat."""
+        ms = inicio_da_aula_ms(aula_id)
+        if ms is None or offset is None:
+            return t
+        ini = ms / 1000.0 - offset
+        return ini if t - self.p.duracao_aula <= ini <= t else t
+
+    def _fechar_sessao(self, s, motivo):
+        """Fecha no fim da aula a sessao de quem parou de mandar (app fechado,
+        bateria, rede): o resultado vira presente/falta em vez de ficar
+        'em andamento' para sempre."""
+        if s.encerrada or not s.log or s.inicio is None:
+            return
+        r = calcular([(e["t"], e["classe"]) for e in s.log], self.p, inicio=s.inicio,
+                     fechar_em=s.inicio + self.p.duracao_aula,
+                     silencio_s=self.cfg.get("validade_heartbeat_s", 10))
+        s.ultimo_resultado, s.encerrada = r, True
+        self.banco.salvar_sessao(s.para_banco(self.cfg.get("entity_id"), self.p))
+        if s.turma:
+            self.turmas_sujas.add(s.turma)
+        self._aviso_linha(CIANO, "■ AULA FECHADA",
+                          f"{s.aluno}: {motivo}; fechada no fim da aula com "
+                          f"{r.percentual(self.p):.0f} % ({'presente' if r.acumulado_s >= self.p.presenca_minima * self.p.duracao_aula else 'falta'})")
+
+    def _fechar_vencidas(self, agora):
+        folga = self.cfg.get("fechar_apos_s", 10)
+        for s in list(self.sessoes.values()):
+            if s.encerrada or s.inicio is None or s.offset_parede is None:
+                continue
+            if agora - s.offset_parede > s.inicio + self.p.duracao_aula + folga:
+                self._fechar_sessao(s, "a aula acabou e o celular não mandou o fim")
+
     def _vigiar(self):
         limite = self.cfg.get("silencio_s", 15)
+        ultimo_relatorio = 0.0
         while not self.parar.wait(1):
             with self.trava:
                 agora = time.time()
+                self._fechar_vencidas(agora)
                 for aluno, t in self.ultimo_contato.items():
                     s = self.sessoes.get(aluno)
                     if (aluno in self.silenciosos or s is None or s.encerrada
@@ -735,7 +838,8 @@ class Servidor:
                                           f"(desligada ou sem energia?). Os celulares ficam 'fora'.")
                 self.banco.tentar_esvaziar()
             # Fora da trava: montar o relatorio le o banco, e o banco pode estar travado.
-            if int(time.time()) % self.cfg.get("relatorio_a_cada_s", 5) == 0:
+            if time.time() - ultimo_relatorio >= self.cfg.get("relatorio_a_cada_s", 5):
+                ultimo_relatorio = time.time()
                 self._publicar_relatorios()
 
     # -- saida ---------------------------------------------------------------

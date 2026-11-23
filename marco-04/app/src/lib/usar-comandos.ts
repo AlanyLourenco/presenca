@@ -9,7 +9,7 @@
  */
 import { Camera } from 'expo-camera';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Vibration } from 'react-native';
+import { AppState, Vibration } from 'react-native';
 import { envelopar } from './assinatura';
 import { conferirComando, montarConfirmacao, type Comando, type Resultado } from './comandos';
 import { CHAVE_PUBLICA_SERVIDOR, PISCADA_MS, PISCADAS_LANTERNA, topicos } from './config';
@@ -28,7 +28,12 @@ export interface ComandoNaTela {
 export function useComandos({ eu, sala, turma }: { eu: Eu | null; sala: string; turma: string }) {
   const vistos = useRef(new Set<string>());
   const [naTela, setNaTela] = useState<ComandoNaTela | null>(null);
+  // A lanterna é o flash da câmera: a tela monta uma câmera de 1 px enquanto
+  // `lanternaAtiva` e liga/desliga o flash com `lanterna`. Só confirma
+  // "executado" se a câmera abriu de verdade (onCameraReady) e não deu erro.
   const [lanterna, setLanterna] = useState(false);
+  const [lanternaAtiva, setLanternaAtiva] = useState(false);
+  const camera = useRef<{ pronta: boolean; erro: string | null }>({ pronta: false, erro: null });
   const [recusados, setRecusados] = useState({ total: 0, motivo: '' });
   const [executados, setExecutados] = useState(0);
 
@@ -43,12 +48,29 @@ export function useComandos({ eu, sala, turma }: { eu: Eu | null; sala: string; 
     const perm = await Camera.getCameraPermissionsAsync().catch(() => null);
     const ok = perm?.granted || (await Camera.requestCameraPermissionsAsync().catch(() => null))?.granted;
     if (!ok) return confirmar(c.comandoId, 'recusado', 'sem permissão da câmera para a lanterna');
+    if (AppState.currentState !== 'active') {
+      // Com a tela apagada o Android não abre a câmera: dizer a verdade ao professor.
+      notificar('Presença', 'O professor pediu a lanterna: abra o app.');
+      return confirmar(c.comandoId, 'recusado', 'app em segundo plano ou tela apagada: a câmera não abre');
+    }
+    camera.current = { pronta: false, erro: null };
+    setLanternaAtiva(true);
+    const ate = Date.now() + 3000;
+    while (!camera.current.pronta && !camera.current.erro && Date.now() < ate) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    if (!camera.current.pronta) {
+      setLanternaAtiva(false);
+      return confirmar(c.comandoId, 'recusado', `a câmera não abriu: ${camera.current.erro ?? 'sem resposta em 3 s'}`);
+    }
     for (let i = 0; i < PISCADAS_LANTERNA * 2; i++) {
       setLanterna(i % 2 === 0);
       await new Promise((r) => setTimeout(r, PISCADA_MS));
     }
     setLanterna(false);
-    confirmar(c.comandoId, 'executado', `lanterna piscou ${PISCADAS_LANTERNA} vezes`);
+    setLanternaAtiva(false);
+    if (camera.current.erro) return confirmar(c.comandoId, 'recusado', `a câmera falhou: ${camera.current.erro}`);
+    confirmar(c.comandoId, 'executado', `lanterna piscou ${PISCADAS_LANTERNA} vezes (câmera aberta)`);
   }, [confirmar]);
 
   useEffect(() => {
@@ -86,6 +108,9 @@ export function useComandos({ eu, sala, turma }: { eu: Eu | null; sala: string; 
   return {
     naTela,
     lanterna,
+    lanternaAtiva,
+    cameraPronta() { camera.current.pronta = true; },
+    cameraErro(msg: string) { camera.current.erro = msg; },
     recusados,
     executados,
     /** "Estou aqui": o estudante respondeu à chamada. */
