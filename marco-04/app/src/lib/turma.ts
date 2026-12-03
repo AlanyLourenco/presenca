@@ -117,6 +117,19 @@ export function novaAulaAgora(agoraMs: number) {
   return { inicioMs: agoraMs, duracaoS: DURACAO_AULA_DEMO_S };
 }
 
+/**
+ * A mensagem presenca.turma.v1 só com os campos do contrato (additionalProperties:
+ * false). A turma guardada no celular tem campos locais (papel, publicada) que não
+ * podem ir para a rede: o servidor confere o contrato e recusaria a turma.
+ */
+export function mensagemTurma(t: Omit<Turma, 'eventType' | 'publicadoEmMs'>, agoraMs: number): Turma {
+  return {
+    eventType: 'presenca.turma.v1', codigo: t.codigo, nome: t.nome, sala: t.sala, periodos: t.periodos,
+    aulaAgora: t.aulaAgora ?? null, limiar1mDbm: t.limiar1mDbm ?? null, limiares: t.limiares ?? {},
+    publicadoEmMs: agoraMs,
+  };
+}
+
 /** Confere o que chega da rede antes de gravar no banco. */
 export function lerTurma(json: string): Turma | null {
   try {

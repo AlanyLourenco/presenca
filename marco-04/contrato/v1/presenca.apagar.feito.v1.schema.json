@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.apagar.feito.v1.schema.json",
+  "title": "presenca.apagar.feito.v1",
+  "description": "Servidor -> app (lgpd/<aluno>/feito): dados apagados, com quantas linhas saíram de cada lugar. Assinado pelo servidor.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.apagar.feito.v1"
+    },
+    "aluno": {
+      "type": "string",
+      "pattern": "^tok-[0-9a-f]{8}$"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "linhas": {
+      "type": "object"
+    },
+    "motivo": {
+      "type": "string"
+    }
+  }
+}

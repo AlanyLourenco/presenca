@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Presença · criar conta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;1,14..32,400&display=swap" rel="stylesheet">
+<script>
+  // Mesmo tema escolhido no painel (Conta > Aparência): claro, escuro ou sistema.
+  (function () {
+    const p = localStorage.getItem('presenca.tema') || 'claro';
+    const escuro = p === 'escuro' || (p === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+  })();
+</script>
+<style>
+  /* Entrada: fundo liso, cartão em superfície própria, botão índigo (paleta revista em
+     2026-12-01, a mesma do painel e do app). Sem brilho nem bolas no fundo. */
+  :root {
+    --fundo: #EEF2FF; --cartao: #FFFFFF; --contorno: transparent; --texto: #1E1B4B; --apoio: #4B5470;
+    --linha: #B9C0DA; --acao: #4F46E5; --acao-texto: #FFFFFF; --acao-forte: #4338CA; --erro: #DC2626;
+    --sombra: rgba(30, 27, 75, .08);
+  }
+  :root[data-tema="escuro"] {
+    --fundo: #0B0E1A; --cartao: #151A2D; --contorno: #232A47; --texto: #E7E9F7; --apoio: #A4ABC8;
+    --linha: #3A4366; --acao: #8B93FF; --acao-texto: #0B0E1A; --acao-forte: #A5ACFF; --erro: #F87171;
+    --sombra: rgba(0, 0, 0, .4);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+    font: 15px/1.5 Inter, system-ui, sans-serif; color: var(--texto); background: var(--fundo);
+  }
+  main {
+    width: min(420px, 100%); padding: 48px 36px 36px; border-radius: 32px; display: flex; flex-direction: column;
+    background: var(--cartao); border: 1px solid var(--contorno); box-shadow: 0 24px 60px var(--sombra);
+  }
+  h1 { font-weight: 600; font-size: 28px; line-height: 1.2; letter-spacing: -.025em; margin: 0 0 28px; }
+  h1 em { font-weight: 400; color: var(--acao); }
+  form { display: grid; gap: 8px; }
+  label { font-size: 13px; font-weight: 500; color: var(--apoio); }
+  .campo { display: grid; gap: 2px; margin-bottom: 14px; }
+  input {
+    width: 100%; padding: 10px 0 12px; border: 0; border-bottom: 1px solid var(--linha);
+    background: transparent; font: inherit; font-size: 16px; color: var(--texto); outline: none;
+    transition: border-color .2s;
+  }
+  input::placeholder { color: var(--apoio); opacity: .7; }
+  input:focus { border-bottom: 2px solid var(--acao); padding-bottom: 11px; }
+  button {
+    margin-top: 14px; padding: 15px; border-radius: 999px; border: 0;
+    background: var(--acao); color: var(--acao-texto); font: 600 16px Inter, sans-serif; cursor: pointer;
+    transition: transform .2s, background .2s;
+  }
+  button:hover { background: var(--acao-forte); }
+  button:active { transform: scale(.985); }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--acao); outline-offset: 3px; }
+  .erro { color: var(--erro); min-height: 1.4em; margin: 14px 0 0; font-size: 14px; font-weight: 500; }
+  .troca { margin: 4px 0 0; font-size: 14px; color: var(--apoio); }
+  .troca a { color: var(--acao); font-weight: 600; text-underline-offset: 3px; }
+  footer { margin-top: 24px; color: var(--apoio); font-size: 12.5px; text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Criar a sua <em>conta</em></h1>
+  <form method="post" action="/criar-conta">
+    <div class="campo">
+      <label for="nome">Nome</label>
+      <input id="nome" name="nome" autocomplete="name" maxlength="80" required autofocus>
+    </div>
+    <div class="campo">
+      <label for="email">E-mail institucional</label>
+      <input id="email" name="email" type="email" autocomplete="email" placeholder="voce@ufg.br" required>
+    </div>
+    <div class="campo">
+      <label for="senha">Senha (mínimo 8 caracteres)</label>
+      <input id="senha" name="senha" type="password" autocomplete="new-password" minlength="8" required>
+    </div>
+    <div class="campo">
+      <label for="confirma">Repita a senha</label>
+      <input id="confirma" name="confirma" type="password" autocomplete="new-password" minlength="8" required>
+    </div>
+    <button type="submit">Criar conta</button>
+  </form>
+  <p class="erro" id="erro" role="alert"></p>
+  <p class="troca">Já tem conta? <a href="/entrar">Entrar</a></p>
+  <footer>A senha é guardada só como resumo (scrypt). Depois de entrar, adicione as suas turmas pelo código.</footer>
+</main>
+<script>
+  const e = new URLSearchParams(location.search).get('erro');
+  if (e) document.getElementById('erro').textContent = e;
+</script>
+</body>
+</html>

@@ -101,7 +101,7 @@ def hb(seq, aluno=ALUNO_A, regiao="DENTRO_ALCANCE", boot="a1b2", rssi1=-55.0, rs
 
 
 def enviar(s, dado, topico_nome="heartbeat", chave=None, sufixo=""):
-    topico = s.cfg[f"topico_{topico_nome}"] + sufixo
+    topico = s.topico(topico_nome) + sufixo
     chave = chave or CHAVES[dado["aluno"]]
     de = seg.identidade_da_chave(seg.publica_hex(chave))[0]
     texto = seg.envelopar(chave, de, topico, dado)
@@ -317,11 +317,46 @@ def test_relatorio_tem_nome_do_cadastro_e_respeita_o_contrato(s):
     assert rel["aulas"][0]["emAndamento"]
 
 
-def test_relatorio_e_publicado_retido_e_assinado(s):
+def test_relatorio_vai_selado_so_para_o_celular_do_professor_dono_da_turma(s):
+    """O relatorio tem nomes: no broker (compartilhado) ele so trafega selado para a
+    chave do celular do professor que entrou e tem a turma. Em texto claro, nunca."""
+    ana, _ = s.contas.criar("Ana", "ana@ufg.br", "senha-forte-123")
+    s.contas.vincular(ana, TURMA)
+    bia, _ = s.contas.criar("Bia", "bia@ufg.br", "senha-forte-123")      # outra turma
+    chave_ana = Ed25519PrivateKey.generate()
+    aparelho_ana = seg.identidade_da_chave(seg.publica_hex(chave_ana))[0]
+    s._professor_entrou(aparelho_ana, seg.publica_hex(chave_ana), ana)
+    s._professor_entrou(ALUNO_B, seg.publica_hex(CHAVE_B), bia)
     enviar(s, hb(1))
     s._publicar_relatorios()
-    topico, msg, retido = s.cliente.publicados[-1]
-    assert topico.endswith(f"/relatorio/{TURMA}") and retido and msg["turma"] == TURMA
+    rel = [(t, m, r) for t, m, r in s.cliente.publicados if "/relatorio/" in t]
+    assert (f"{s.topico('relatorio')}/{TURMA}", None, True) in rel          # o antigo, em claro, apagado
+    selados = [(t, m) for t, m, r in rel if m is not None]
+    assert [t for t, _ in selados] == [f"{s.topico('relatorio')}/{TURMA}/{aparelho_ana}"]
+    msg = selados[0][1]
+    assert schema("presenca.relatorio.selado.v1").is_valid(msg) and "nome" not in json.dumps(msg)
+    aberto = json.loads(seg.abrir_selo(chave_ana, msg["selo"]))
+    assert aberto["eventType"] == "presenca.relatorio.v1" and aberto["turma"] == TURMA
+    with pytest.raises(seg.Recusa):
+        seg.abrir_selo(CHAVE_B, msg["selo"])                              # a outra professora nao abre
+
+
+def test_cadastro_v2_chega_selado_e_o_v1_antigo_sai_do_broker(s):
+    pessoal = seg.selar(seg.publica_hex(CHAVE_SERVIDOR),
+                        json.dumps({"nome": "Ana Souza", "matricula": "202105018"}).encode())
+    cad = {"eventType": "presenca.cadastro.v2", "aluno": ALUNO_A, "turma": TURMA, "pessoal": pessoal, "emMs": 1}
+    assert schema("presenca.cadastro.v2").is_valid(cad) and "Ana" not in json.dumps(cad)
+    enviar(s, cad, "cadastro", sufixo=f"/{ALUNO_A}")
+    assert s.nomes[ALUNO_A] == "Ana Souza"
+    assert (f"{s.topico('cadastro')}/{ALUNO_A}", None, True) not in s.cliente.publicados   # v2 fica retido
+    antigo = {"eventType": "presenca.cadastro.v1", "aluno": ALUNO_B, "turma": TURMA, "nome": "Bia",
+              "matricula": "2", "emMs": 1}
+    enviar(s, antigo, "cadastro", sufixo=f"/{ALUNO_B}")
+    assert s.nomes[ALUNO_B] == "Bia"
+    assert (f"{s.topico('cadastro')}/{ALUNO_B}", None, True) in s.cliente.publicados       # texto claro apagado
+    lixo = {**cad, "pessoal": seg.selar(seg.publica_hex(CHAVE_SERVIDOR), b'{"nome": ""}')}
+    enviar(s, lixo, "cadastro", sufixo=f"/{ALUNO_A}")
+    assert s.recusas.get("FORA DO CONTRATO") == 1
 
 
 def test_csv_abre_no_excel_em_portugues():
@@ -337,10 +372,8 @@ def test_csv_abre_no_excel_em_portugues():
 
 # ---------------------------------------------------------------- 2 âncoras
 def test_duas_ancoras_perto_de_qualquer_uma_e_dentro():
-    """O Marco 4 roda com uma ancora, mas a regra ja aceita mais (a ESP32)."""
-    cfg2 = json.loads(json.dumps(CFG))
-    cfg2["sala"]["ancoras"]["anc-pc-2"] = [3, 0]
-    sala = Sala.de_config(cfg2)
+    """Sala com o notebook (anc-pc-1) e a ESP32 (anc-pc-2): perto de qualquer uma = dentro."""
+    sala = Sala.de_config(CFG)
     assert len(sala.ancoras) == 2
 
     def h(regiao, r1, r2):
@@ -358,8 +391,13 @@ def test_heartbeat_ouvindo_o_esp32_e_aceito_com_o_token_dele(s):
     assert "RECUSADA" not in saida and s.sessoes[ALUNO_A].contagem["aceitos"] == 1
 
 
-def test_token_de_ancora_que_nao_e_da_sala_e_recusado(s):
-    """Ter o segredo nao basta: a ancora precisa estar na sala (anc-pc-2 ficou fora no Marco 4)."""
+def test_token_de_ancora_que_nao_e_da_sala_e_recusado(tmp_path, banco):
+    """Ter o segredo nao basta: a ancora precisa estar na sala (aqui, uma sala sem a anc-pc-2)."""
+    cfg_uma = json.loads(json.dumps(CFG))
+    del cfg_uma["sala"]["ancoras"]["anc-pc-2"]
+    srv.AQUI = str(tmp_path)
+    s = srv.Servidor(cfg_uma, segredos=SEGREDOS, chave=CHAVE_SERVIDOR, banco=banco, conectar_mqtt=False)
+    s.cliente = ClienteFalso()
     saida = enviar(s, hb(1, rssi1=None, rssi2=-52.0))
     assert "ÂNCORA DESCONHECIDA" in saida
 
@@ -487,6 +525,10 @@ def test_apagar_aluno_remove_tudo_dele_e_so_dele(s, banco):
     for i in range(1, 4):
         enviar(s, hb(i))
         enviar(s, hb(i, aluno=ALUNO_B))
+    agora = datetime.now(timezone.utc)
+    banco.recusa(agora, f"x/cadastro/{ALUNO_A}", "ASSINATURA INVÁLIDA", "forjado")
+    banco.recusa(agora, "x/heartbeat", "REPETIDA", f"{ALUNO_A} seq 3")
+    banco.recusa(agora, "x/heartbeat", "REPETIDA", f"{ALUNO_B} seq 3")
     n = s.esquecer_aluno(ALUNO_A)
     assert (f"{CFG['topico_cadastro']}/{ALUNO_A}", None, True) in s.cliente.publicados  # retido apagado
     assert (f"{CFG['topico_estado']}/{ALUNO_A}", None, True) in s.cliente.publicados    # estado retido
@@ -500,6 +542,8 @@ def test_apagar_aluno_remove_tudo_dele_e_so_dele(s, banco):
     assert all(e["aluno"] == ALUNO_B for e in banco.eventos)
     assert not any(k[0] == ALUNO_A for k in banco.ident)
     assert all(v["aluno"] == ALUNO_B for v in banco.sessoes.values())
+    # recusas: as que citam o pseudônimo dele (no tópico ou no detalhe) saem; as dos outros ficam
+    assert [r["detalhe"] for r in banco.recusas] == [f"{ALUNO_B} seq 3"]
 
 
 # ---------------------------------------------------------------- PostgreSQL real
@@ -628,3 +672,56 @@ def test_pg_relatorio_lento_nao_segura_as_mensagens(tmp_path):
     assert turma in s.turmas_sujas                     # tenta de novo no proximo ciclo
     assert b.esperar_gravar(10)
     b.apagar_aluno(ALUNO_A)
+
+
+# ---------------------------------------------------------------- mapa ao vivo
+def test_mapa_ao_vivo_mostra_o_celular_so_para_o_dono_da_turma(s):
+    enviar(s, hb(1, rssi1=-60.0, rssi2=-70.0))
+    todos = s.mapa_ao_vivo()
+    assert {a["id"] for a in todos["ancoras"]} == {"anc-pc-1", "anc-pc-2"}
+    (a,) = todos["alunos"]
+    assert a["aluno"] == ALUNO_A and a["metodo"] == "duas-ancoras" and a["pos"] is not None
+    assert a["estado"] is not None and not a["silencioso"]
+    assert s.mapa_ao_vivo([TURMA])["alunos"] and not s.mapa_ao_vivo(["ZZZZZZ"])["alunos"]
+
+
+def test_mapa_ao_vivo_esquece_o_aluno_eliminado(s):
+    enviar(s, hb(1))
+    s.esquecer_aluno(ALUNO_A)
+    assert s.mapa_ao_vivo()["alunos"] == []
+
+
+# ---------------------------------------------------------------- intervalo do professor
+def ultimo_estado(s, aluno=ALUNO_A):
+    return [d for t, d, _ in s.cliente.publicados if t.endswith(f"/estado/{aluno}")][-1]
+
+
+def test_botao_de_intervalo_congela_a_turma_e_avisa_o_celular(s):
+    for i in range(1, 4):
+        enviar(s, hb(i))
+    with redirect_stdout(io.StringIO()):
+        sit = s.pausar(TURMA, True)
+    assert sit["emPausa"] and sit["manual"]
+    assert ultimo_estado(s)["estado"] == "PAUSA_PROGRAMADA"
+    with redirect_stdout(io.StringIO()):
+        sit = s.pausar(TURMA, False)
+    assert not sit["emPausa"]
+    assert ultimo_estado(s)["estado"] != "PAUSA_PROGRAMADA"
+
+
+def test_intervalo_sem_aula_aberta_nao_faz_nada(s):
+    assert s.pausar(TURMA, True) is None
+    assert s.situacao_pausa(TURMA) == {"turma": TURMA, "aulaAberta": False, "emPausa": False}
+
+
+def test_pausa_pelo_app_so_de_professor_da_turma(s):
+    enviar(s, hb(1))
+    pedido = {"eventType": "presenca.pausa.v1", "aluno": ALUNO_B, "turma": TURMA, "acao": "iniciar",
+              "emitidoEmMs": int(time.time() * 1000)}
+    # o pedido de pausa roda numa thread propria (a conta pode vir do banco): chama direto
+    topico = s.topico("pausa") + f"/{TURMA}"
+    de = seg.identidade_da_chave(seg.publica_hex(CHAVE_B))[0]
+    with redirect_stdout(io.StringIO()):
+        s._processar_pausa_do_app(seg.envelopar(CHAVE_B, de, topico, pedido).encode(), None, topico)
+    assert s.recusas.get("SEM PERMISSÃO") == 1
+    assert not s.situacao_pausa(TURMA)["emPausa"]

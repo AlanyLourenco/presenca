@@ -7,7 +7,7 @@
  * inteira, sem nenhum movimento de quem o carrega, é indício de aparelho
  * emprestado ou deixado na sala — a mitigação de "empréstimo de aparelho" que
  * o projeto previa (variância da IMU + revisão do professor). O app manda o
- * desvio-padrão do módulo da aceleração na janela de cada heartbeat (5 s).
+ * desvio-padrão do módulo da aceleração na janela de cada envio de sensor (5 s).
  *
  * BATERIA: quando o celular some, o servidor consegue dizer "provavelmente
  * bateria" pela última leitura, em vez de adivinhar pelo formato do RSSI

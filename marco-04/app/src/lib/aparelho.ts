@@ -79,7 +79,7 @@ export class Medidor {
 }
 
 // ---------------------------------------------------------------------------
-// PROTÓTIPO 1 — uma âncora Bluetooth de verdade (o notebook)
+// Medição real: as âncoras Bluetooth da sala (anc-pc-1 = notebook, anc-pc-2 = ESP32)
 // ---------------------------------------------------------------------------
 /** O que o Emissor precisa saber da medição, venha ela de onde vier. */
 export interface Medicao {
@@ -311,9 +311,9 @@ export class Emissor {
   }
 
   /** Entrega os retidos com bufferizado=true e o eventTimeMs original. */
-  drenar(conectado: boolean) {
+  drenar(conectado: boolean, maximo = Infinity) {
     let enviados = 0;
-    while (this.fila.length && !this.redeSimuladaCaida && conectado) {
+    while (this.fila.length && !this.redeSimuladaCaida && conectado && enviados < maximo) {
       const r = this.fila[0];
       if (!this.publicar(JSON.stringify(montarHeartbeat(this.id, this.bootId, r, true, 'nenhuma')))) break;
       this.fila.shift();

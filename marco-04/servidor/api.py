@@ -19,7 +19,10 @@ Com login (cookie de sessao; scripts podem mandar "Authorization: Bearer <senha>
     GET    /api/alunos/<aluno>/historico       todas as aulas de um pseudonimo
     GET    /api/seguranca                      recusas e comandos recentes
     GET    /api/banco                          hypertables, pedacos e tamanho
+    GET    /api/ao-vivo                        mapa: ancoras, sala e posicao estimada de cada celular
     POST   /api/alunos/<aluno>/comando         {"tipo": "vibrar", "texto": "..."}  (ATUADOR)
+    GET    /api/turmas/<turma>/pausa           a aula esta em intervalo? (agenda e botao)
+    POST   /api/turmas/<turma>/pausa           {"acao": "iniciar" | "retomar"}  intervalo do professor
     DELETE /api/alunos/<aluno>                 direito de eliminacao (LGPD art. 18)
 
 Sem login, a API responde 401 e as paginas vao para /entrar: operacao fora
@@ -35,10 +38,11 @@ import threading
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import relatorio
 from banco import json_seguro
+from contas import Contas
 
 TURMA = r"([A-Z0-9]{6})"
 ALUNO = r"(tok-[0-9a-f]{8})"
@@ -49,13 +53,16 @@ COOKIE = "presenca_painel"
 
 
 class Acesso:
-    """Quem pode usar o painel: uma credencial (segredos.json -> painel) e as
-    sessoes abertas por ela. Sessao = token aleatorio no cookie HttpOnly."""
+    """Quem pode usar o painel: as contas de professor (contas.py) e a credencial
+    de administrador (segredos.json -> painel). Sessao = token aleatorio no
+    cookie HttpOnly, ligado a conta que entrou."""
 
-    def __init__(self, credencial):
-        self.usuario = (credencial or {}).get("usuario", "professor")
-        self.senha = (credencial or {}).get("senha") or ""
-        self.sessoes = {}               # token -> expira (time.time())
+    def __init__(self, credencial, contas=None):
+        self.credencial = credencial or {}
+        self.usuario = self.credencial.get("usuario", "professor")
+        self.senha = self.credencial.get("senha") or ""
+        self.contas = contas            # criar_manipulador completa com as do servidor
+        self.sessoes = {}               # token -> (expira, conta)
         self.trava = threading.Lock()
         self.falhas = {}                # ip -> (quantas, desde)
 
@@ -64,11 +71,8 @@ class Acesso:
         return bool(self.senha) and "COLE-AQUI" not in self.senha
 
     def conferir(self, usuario, senha):
-        if not self.configurado:
-            return False
-        ok_u = hmac.compare_digest(str(usuario).encode(), self.usuario.encode())
-        ok_s = hmac.compare_digest(str(senha).encode(), self.senha.encode())
-        return ok_u and ok_s
+        """Devolve a conta (dict) ou None."""
+        return self.contas.conferir(usuario, senha) if self.contas else None
 
     def bloqueado(self, ip):
         n, desde = self.falhas.get(ip, (0, 0))
@@ -78,29 +82,35 @@ class Acesso:
         n, desde = self.falhas.get(ip, (0, time.time()))
         self.falhas[ip] = (n + 1, desde if n else time.time())
 
-    def abrir(self, ip=None):
+    def abrir(self, conta, ip=None):
         if ip:
             self.falhas.pop(ip, None)
         token = secrets.token_urlsafe(24)
         with self.trava:
-            self.sessoes[token] = time.time() + SESSAO_S
+            self.sessoes[token] = (time.time() + SESSAO_S, conta)
         return token
 
     def fechar(self, token):
         with self.trava:
             self.sessoes.pop(token, None)
 
-    def valido(self, token=None, bearer=None):
+    def conta(self, token=None, bearer=None):
+        """A conta da sessao (ou da senha Bearer do administrador), ou None."""
         if bearer is not None:
-            return self.configurado and hmac.compare_digest(bearer.encode(), self.senha.encode())
+            if self.configurado and hmac.compare_digest(bearer.encode(), self.senha.encode()):
+                return {"email": self.usuario, "nome": "Administrador", "admin": True}
+            return None
         with self.trava:
-            exp = self.sessoes.get(token or "")
-            if exp is None:
-                return False
-            if exp < time.time():
+            s = self.sessoes.get(token or "")
+            if s is None:
+                return None
+            if s[0] < time.time():
                 self.sessoes.pop(token, None)
-                return False
-            return True
+                return None
+            return s[1]
+
+    def valido(self, token=None, bearer=None):
+        return self.conta(token, bearer) is not None
 
 
 def _arquivo(nome):
@@ -109,6 +119,10 @@ def _arquivo(nome):
 
 
 def criar_manipulador(srv, acesso):
+    if acesso.contas is None:
+        acesso.contas = Contas(srv.banco, acesso.credencial)   # o servidor passa as dele (iniciar_api)
+    contas = acesso.contas
+
     class Manipulador(BaseHTTPRequestHandler):
         def log_message(self, *args):          # sem poluir o terminal do servidor
             pass
@@ -142,15 +156,41 @@ def criar_manipulador(srv, acesso):
             c = SimpleCookie(self.headers.get("Cookie", ""))
             return c[COOKIE].value if COOKIE in c else None
 
-        def _logado(self):
+        def _conta(self):
             auth = self.headers.get("Authorization", "")
             if auth.startswith("Bearer "):
-                return acesso.valido(bearer=auth[7:])
-            return acesso.valido(token=self._token())
+                return acesso.conta(bearer=auth[7:])
+            return acesso.conta(token=self._token())
+
+        def _logado(self):
+            return self._conta() is not None
+
+        def _formulario(self):
+            bruto = self._corpo().decode("utf-8", "replace")
+            if self.headers.get("Content-Type", "").startswith("application/json"):
+                try:
+                    return json.loads(bruto or "{}")
+                except ValueError:
+                    return {}
+            return {k: v[0] for k, v in parse_qs(bruto).items()}
+
+        def _abrir_sessao(self, conta, ip=None):
+            token = acesso.abrir(conta, ip)
+            return self._ir_para("/", {"Set-Cookie": f"{COOKIE}={token}; HttpOnly; SameSite=Strict; "
+                                                     f"Path=/; Max-Age={SESSAO_S}"})
+
+        def _pode_aluno(self, conta, aluno):
+            """O aluno tem aula numa turma desta conta? None = banco fora."""
+            visiveis = contas.turmas(conta)
+            if visiveis is None:
+                return True
+            dele = srv.banco.turmas_do_aluno(aluno)
+            return None if dele is None else bool(set(dele) & set(visiveis))
 
         def _exigir(self, pagina=False):
             if self._logado():
                 return True
+            self._corpo()        # le o corpo antes de recusar: senao o Windows aborta a conexao
             if pagina:
                 self._ir_para("/entrar")
             else:
@@ -163,6 +203,8 @@ def criar_manipulador(srv, acesso):
             caminho = self.path.split("?")[0]
             if caminho == "/entrar":
                 return self._responder(200, _arquivo("entrar.html"), "text/html; charset=utf-8")
+            if caminho == "/criar-conta":
+                return self._responder(200, _arquivo("criar-conta.html"), "text/html; charset=utf-8")
             if caminho == "/api/saude":
                 with srv.trava:
                     saude = {
@@ -181,10 +223,27 @@ def criar_manipulador(srv, acesso):
                 return self._responder(200, _arquivo("index.html"), "text/html; charset=utf-8")
             if not self._exigir():
                 return
+            conta = self._conta()
+            if caminho == "/api/eu":
+                return self._responder(200, {**conta, "turmas": contas.turmas(conta)})
             if caminho == "/api/turmas":
                 t = srv.banco.turmas()
-                return self._responder(200 if t is not None else 503, t if t is not None else {"erro": "banco fora"})
+                if t is None:
+                    return self._responder(503, {"erro": "banco fora"})
+                minhas = contas.turmas(conta)
+                if minhas is not None:      # professor: so as dele, inclusive as ainda sem aula
+                    com_aula = {x["turma"] for x in t}
+                    t = [x for x in t if x["turma"] in minhas] + [
+                        {"turma": m, "aulas": 0, "alunos": 0, "ultima": None} for m in minhas if m not in com_aula]
+                return self._responder(200, t)
+            m = re.fullmatch(rf"/api/turmas/{TURMA}/pausa", caminho)
+            if m:
+                if not contas.pode_ver(conta, m.group(1)):
+                    return self._responder(403, {"erro": "esta turma não está na sua conta"})
+                return self._responder(200, srv.situacao_pausa(m.group(1)))
             m = re.fullmatch(rf"/api/turmas/{TURMA}/relatorio(\.csv)?", caminho)
+            if m and not contas.pode_ver(conta, m.group(1)):
+                return self._responder(403, {"erro": "esta turma não está na sua conta"})
             if m:
                 rel = srv.montar_relatorio(m.group(1))
                 if rel is None:
@@ -196,14 +255,29 @@ def criar_manipulador(srv, acesso):
                 return self._responder(200, rel)
             m = re.fullmatch(rf"/api/alunos/{ALUNO}/historico", caminho)
             if m:
+                pode = self._pode_aluno(conta, m.group(1))
+                if not pode:
+                    return self._responder(503 if pode is None else 403,
+                                           {"erro": "banco fora" if pode is None else "aluno de outra turma"})
                 h = srv.banco.historico_aluno(m.group(1))
+                minhas = contas.turmas(conta)
+                if h and minhas is not None:
+                    h = [x for x in h if x.get("turma") in minhas]
                 return self._responder(200 if h is not None else 503, h if h is not None else {"erro": "banco fora"})
             if caminho == "/api/seguranca":
                 rec, com = srv.banco.recusas_recentes(), srv.banco.comandos_recentes()
+                minhas = contas.turmas(conta)
+                if minhas is not None:
+                    # professor: só os comandos das turmas dele; as recusas (tópico e detalhe
+                    # de mensagens de qualquer turma) ficam com o administrador. A contagem é agregada.
+                    rec = []
+                    com = [c for c in (com or []) if c.get("turma") in minhas]
                 with srv.trava:
                     contagem = dict(srv.recusas)
                 return self._responder(200, {"recusas": rec or [], "comandos": com or [],
                                              "recusasDesdeQueLigou": contagem})
+            if caminho == "/api/ao-vivo":
+                return self._responder(200, srv.mapa_ao_vivo(contas.turmas(conta)))
             if caminho == "/api/banco":
                 return self._responder(200, srv.banco.estatisticas() or [])
             self._responder(404, {"erro": "não encontrado"})
@@ -217,34 +291,60 @@ def criar_manipulador(srv, acesso):
             caminho = self.path.split("?")[0]
             if caminho == "/entrar":
                 ip = self.client_address[0]
+                dados = self._formulario()      # le o corpo sempre (antes de qualquer resposta)
                 if acesso.bloqueado(ip):
                     return self._ir_para("/entrar?erro=espera")
-                bruto = self._corpo().decode("utf-8", "replace")
-                if self.headers.get("Content-Type", "").startswith("application/json"):
-                    try:
-                        dados = json.loads(bruto or "{}")
-                    except ValueError:
-                        dados = {}
-                else:
-                    dados = {k: v[0] for k, v in parse_qs(bruto).items()}
-                if not acesso.conferir(dados.get("usuario", ""), dados.get("senha", "")):
+                conta = acesso.conferir(dados.get("usuario", ""), dados.get("senha", ""))
+                if conta is None:
                     acesso.errou(ip)
                     return self._ir_para("/entrar?erro=1")
-                token = acesso.abrir(ip)
-                return self._ir_para("/", {"Set-Cookie": f"{COOKIE}={token}; HttpOnly; SameSite=Strict; "
-                                                         f"Path=/; Max-Age={SESSAO_S}"})
+                return self._abrir_sessao(conta, ip)
+            if caminho == "/criar-conta":
+                dados = self._formulario()
+                if dados.get("senha", "") != dados.get("confirma", dados.get("senha", "")):
+                    return self._ir_para("/criar-conta?erro=" + quote("As duas senhas não são iguais."))
+                conta, motivo = contas.criar(dados.get("nome", ""), dados.get("email", ""), dados.get("senha", ""))
+                if conta is None:
+                    return self._ir_para("/criar-conta?erro=" + quote(motivo))
+                return self._abrir_sessao(conta)
             if caminho == "/sair":
                 acesso.fechar(self._token())
                 return self._ir_para("/entrar", {"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0"})
             if not self._exigir():
                 return
+            conta = self._conta()
+            if caminho == "/api/conta/senha":
+                d = self._formulario()
+                erro = contas.trocar_senha(conta, d.get("atual", ""), d.get("nova", ""))
+                return self._responder(400 if erro else 200, {"erro": erro} if erro else {"ok": True})
+            if caminho == "/api/conta/turmas":
+                turma = str(self._formulario().get("turma", "")).strip().upper()
+                if not re.fullmatch(TURMA, turma):
+                    return self._responder(400, {"erro": "O código da turma tem 6 letras e números, como K7QM2P."})
+                erro = contas.vincular(conta, turma)
+                return self._responder(400 if erro else 200, {"erro": erro} if erro else {"turmas": contas.turmas(conta)})
+            m = re.fullmatch(rf"/api/turmas/{TURMA}/pausa", caminho)
+            if m:
+                acao = str(self._formulario().get("acao", ""))
+                if not contas.pode_ver(conta, m.group(1)):
+                    return self._responder(403, {"erro": "esta turma não está na sua conta"})
+                if acao not in ("iniciar", "retomar"):
+                    return self._responder(400, {"erro": "acao deve ser iniciar ou retomar"})
+                sit = srv.pausar(m.group(1), acao == "iniciar", conta.get("email", "professor"))
+                if sit is None:
+                    return self._responder(409, {"erro": "nenhuma aula em andamento nesta turma"})
+                return self._responder(200, sit)
             m = re.fullmatch(rf"/api/alunos/{ALUNO}/comando", caminho)
             if not m:
                 return self._responder(404, {"erro": "não encontrado"})
             try:
-                pedido = json.loads(self._corpo() or b"{}")
+                pedido = json.loads(self._corpo() or b"{}")     # le o corpo antes de qualquer resposta
             except ValueError:
                 return self._responder(400, {"erro": "JSON inválido"})
+            pode = self._pode_aluno(conta, m.group(1))
+            if not pode:
+                return self._responder(503 if pode is None else 403,
+                                       {"erro": "banco fora" if pode is None else "aluno de outra turma"})
             tipo = pedido.get("tipo", "vibrar")
             if tipo not in ("vibrar", "chamar", "lanterna"):
                 return self._responder(400, {"erro": "tipo deve ser vibrar, chamar ou lanterna"})
@@ -257,9 +357,18 @@ def criar_manipulador(srv, acesso):
         def do_DELETE(self):
             if not self._exigir():
                 return
+            conta = self._conta()
+            m = re.fullmatch(rf"/api/conta/turmas/{TURMA}", self.path)
+            if m:
+                erro = contas.desvincular(conta, m.group(1))
+                return self._responder(400 if erro else 200, {"erro": erro} if erro else {"turmas": contas.turmas(conta)})
             m = re.fullmatch(rf"/api/alunos/{ALUNO}", self.path)
             if not m:
                 return self._responder(404, {"erro": "não encontrado"})
+            pode = self._pode_aluno(conta, m.group(1))
+            if not pode:
+                return self._responder(503 if pode is None else 403,
+                                       {"erro": "banco fora" if pode is None else "aluno de outra turma"})
             n = srv.esquecer_aluno(m.group(1))
             if n is None:
                 return self._responder(503, {"erro": "banco fora do ar"})
@@ -271,7 +380,7 @@ def criar_manipulador(srv, acesso):
 def iniciar_api(srv, cfg):
     host = os.environ.get("PRESENCA_API_HOST", cfg.get("host", "127.0.0.1"))
     porta = cfg.get("porta", 8090)
-    acesso = Acesso(srv.segredos.get("painel"))
+    acesso = Acesso(srv.segredos.get("painel"), getattr(srv, "contas", None))
     try:
         http = ThreadingHTTPServer((host, porta), criar_manipulador(srv, acesso))
     except OSError as e:

@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.conta.prova.v1.schema.json",
+  "title": "presenca.conta.prova.v1",
+  "description": "App -> servidor (conta/prova): HMAC-SHA256(scrypt(senha, sal), nonce) em hex, no lugar da senha.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "pedidoId",
+    "prova",
+    "emMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.conta.prova.v1"
+    },
+    "aluno": {
+      "type": "string",
+      "pattern": "^tok-[0-9a-f]{8}$"
+    },
+    "pedidoId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16,32}$"
+    },
+    "prova": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "emMs": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

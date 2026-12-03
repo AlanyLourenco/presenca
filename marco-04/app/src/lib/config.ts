@@ -1,21 +1,17 @@
 /**
  * Constantes de configuração do aplicativo — MARCO 4 (fluxo completo).
  *
- * Marco 4: heartbeat a cada 5 s (pedido do professor), sensores do celular
- * (acelerômetro e bateria) publicados no broker, comandos do atuador, relatório
- * da turma e modo segundo plano. Uma âncora (o notebook); o código aceita mais.
+ * Heartbeat a cada 1 s (o professor pediu 5 s no Marco 4; voltou a 1 s na entrega
+ * final, para o mapa ao vivo e para a saída ser percebida a tempo na aula
+ * comprimida); resumo dos 7 sensores a cada 5 s; comandos do atuador; relatório
+ * da turma; modo segundo plano. Duas âncoras na sala (notebook e ESP32).
  *
- * O broker agora é o EMQX Cloud: só TLS, com usuário e senha. O endereço, a
- * senha do papel "app" e a chave pública do servidor ficam em segredos.ts,
- * gerado por marco-04/configurar.py e fora do git.
+ * O broker é o EMQX Cloud: só TLS, com usuário e senha. O endereço, a senha do
+ * papel "app" e a chave pública do servidor ficam em segredos.ts, gerado por
+ * marco-04/configurar.py e fora do git.
  *
- * Cópia do app do Marco 2 em que a âncora é o notebook, anunciando por
- * Bluetooth (prototipo-1/ancora/ancora.py), e o celular mede o sinal de verdade.
- * Os tópicos ficam em .../proto1/ para não se misturar com o Marco 2.
- *
- * Os tópicos e os parâmetros do aparelho são os mesmos do ESP32 do Marco 2
- * (marco-02/aparelho/sketch.ino) e do servidor (marco-02/servidor/config.exemplo.json):
- * o celular entra no lugar do ESP32 sem que o servidor precise saber a diferença.
+ * O formato do heartbeat descende do ESP32 do Marco 2 (marco-02/aparelho): o
+ * celular entrou no lugar dele sem mudar a regra do servidor.
  */
 
 // Broker: MQTT dentro de WebSocket com TLS (wss://…:8084), usuário e senha.
@@ -35,14 +31,26 @@ export const topicos = {
   comandoAckTodos: (sala: string) => `${TOPICO_BASE}/${sala}/comando-ack/+`,
   /** Retido, um por aluno: o servidor recebe mesmo se estava fora na hora. */
   cadastro: (aluno: string) => `${TOPICO_BASE}/cadastro/${aluno}`,
-  relatorio: (codigo: string) => `${TOPICO_BASE}/relatorio/${codigo}`,
+  /** Retido, selado para a chave do celular do professor dono da turma (só ele abre). */
+  relatorio: (codigo: string, aparelho: string) => `${TOPICO_BASE}/relatorio/${codigo}/${aparelho}`,
+  // Entrega final: login do professor (desafio, a senha não passa pelo broker) e
+  // eliminação dos dados pedida pelo próprio estudante (LGPD).
+  contaPedido: `${TOPICO_BASE}/conta/pedido`,
+  contaProva: `${TOPICO_BASE}/conta/prova`,
+  contaResposta: (pedidoId: string) => `${TOPICO_BASE}/conta/resposta/${pedidoId}`,
+  contaCriar: `${TOPICO_BASE}/conta/criar`,
+  lgpd: (aluno: string) => `${TOPICO_BASE}/lgpd/${aluno}`,
+  lgpdFeito: (aluno: string) => `${TOPICO_BASE}/lgpd/${aluno}/feito`,
+  // Intervalo do professor: o botão do app (assinado) e a situação (retida, do servidor)
+  pausa: (turma: string) => `${TOPICO_BASE}/pausa/${turma}`,
+  pausaEstado: (turma: string) => `${TOPICO_BASE}/pausa/${turma}/estado`,
 };
 
 // Salas que o servidor conhece (polígono e posição das âncoras ficam lá).
 export const SALAS: Record<string, { ancoras: string[] }> = {
-  // Marco 4: só o notebook (anc-pc-1). Para a ESP32, acrescente 'anc-pc-2' aqui e
-  // na sala do servidor (config.exemplo.json). Âncora não ouvida vai como null.
-  'sala-pc': { ancoras: ['anc-pc-1'] },
+  // Duas âncoras: o notebook (anc-pc-1) e a ESP32 (anc-pc-2). A mesma lista está na sala
+  // do servidor (config.exemplo.json). Âncora não ouvida vai como null.
+  'sala-pc': { ancoras: ['anc-pc-1', 'anc-pc-2'] },
 };
 export const SALA_PADRAO = 'sala-pc';
 
@@ -68,10 +76,12 @@ export const LIMIAR_ENTRADA = -70;       // histerese: entra DENTRO_ALCANCE
 export const LIMIAR_SAIDA = -85;         // histerese: volta a FORA_ALCANCE
 export const JANELA_MEDIA = 5;           // média móvel por âncora
 export const INTERVALO_AMOSTRA_MS = 100;
-export const INTERVALO_HEARTBEAT_MS = 5000;  // Marco 4: 5 s (pedido do professor)
+export const INTERVALO_HEARTBEAT_MS = 1000;  // 1 s (o professor pediu 5 s no M4; ela voltou para 1 s em 02/12)
+export const INTERVALO_SENSOR_MS = 5000;     // o resumo dos sensores segue a cada 5 s (janela maior, menos mensagens)
 export const INTERVALO_TELA_MS = 500;        // a tela e a mediana do RSSI seguem a cada 0,5 s
-export const VALIDADE_ESTADO_MS = 12000;     // resposta do servidor expira (> 2 heartbeats)
-export const MAX_FILA = 72;                  // 6 min de heartbeats retidos sem rede
+export const VALIDADE_ESTADO_MS = 6000;      // resposta do servidor expira (vários heartbeats sem resposta)
+export const MAX_FILA = 360;                 // 6 min de heartbeats retidos sem rede (1 por segundo)
+export const MAX_DRENO_POR_BATIDA = 8;       // ao voltar a rede, a fila sai aos poucos (o broker limita ~11 msg/s)
 
 // Posições de demonstração — as mesmas receitas dos potenciômetros no README do Marco 2
 export const POSICOES: { nome: string; rssi: [number, number, number] }[] = [
@@ -84,7 +94,10 @@ export const POSICOES: { nome: string; rssi: [number, number, number] }[] = [
 export const ALFABETO_CODIGO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // sem 0/O, 1/I/L
 export const TAMANHO_CODIGO = 6;
 export const ESPERA_TURMA_MS = 8000;        // quanto esperar a configuração publicada
-export const DURACAO_AULA_DEMO_S = 120;     // 2 min = 50 min ÷ escala 25 do servidor
+// A demonstração simula a NOITE: 18:50 às 22:00 (190 min) com intervalo de 10 min às 20:20,
+// na escala 50 do servidor: 228 s, intervalo de 108 s a 120 s (config.exemplo.json).
+export const DURACAO_AULA_DEMO_S = 228;
+export const INTERVALO_DEMO_S: [number, number] = [108, 120];
 
 // Sensores do celular (Marco 4)
 export const ACELEROMETRO_INTERVALO_MS = 100;   // 10 leituras por segundo

@@ -5,69 +5,85 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Presença · entrar</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;1,14..32,400&display=swap" rel="stylesheet">
+<script>
+  // Mesmo tema escolhido no painel (Conta > Aparência): claro, escuro ou sistema.
+  (function () {
+    const p = localStorage.getItem('presenca.tema') || 'claro';
+    const escuro = p === 'escuro' || (p === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+  })();
+</script>
 <style>
+  /* Entrada: fundo liso, cartão em superfície própria, botão índigo (paleta revista em
+     2026-12-01, a mesma do painel e do app). Sem brilho nem bolas no fundo. */
   :root {
-    --creme: #FBF4EC; --pessego: #F9E6D8; --lilas-fundo: #EFE7F6;
-    --lilas: #C9B8F0; --lilas-claro: #EDE4FB; --tinta: #1E1B18; --texto: #3A3531;
-    --apoio: #6F665F; --coral: #B9473A;
+    --fundo: #EEF2FF; --cartao: #FFFFFF; --contorno: transparent; --texto: #1E1B4B; --apoio: #4B5470;
+    --linha: #B9C0DA; --acao: #4F46E5; --acao-texto: #FFFFFF; --acao-forte: #4338CA; --erro: #DC2626;
+    --sombra: rgba(30, 27, 75, .08);
+  }
+  :root[data-tema="escuro"] {
+    --fundo: #0B0E1A; --cartao: #151A2D; --contorno: #232A47; --texto: #E7E9F7; --apoio: #A4ABC8;
+    --linha: #3A4366; --acao: #8B93FF; --acao-texto: #0B0E1A; --acao-forte: #A5ACFF; --erro: #F87171;
+    --sombra: rgba(0, 0, 0, .4);
   }
   * { box-sizing: border-box; }
   body {
     margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-    font-family: Inter, system-ui, sans-serif; color: var(--texto);
-    background:
-      radial-gradient(60vw 60vw at 0% 100%, var(--pessego), transparent 60%),
-      radial-gradient(60vw 60vw at 100% 0%, var(--lilas-fundo), transparent 60%),
-      var(--creme);
+    font: 15px/1.5 Inter, system-ui, sans-serif; color: var(--texto); background: var(--fundo);
   }
-  .esfera {
-    position: fixed; top: 8vh; left: 50%; width: 300px; height: 300px; translate: -50% 0;
-    border-radius: 50%; filter: blur(34px); opacity: .85; pointer-events: none;
-    background: radial-gradient(circle at 40% 40%, #E8D9FA, #C9B8F0 55%, #F4C9E6 75%, transparent 76%);
-    animation: respira 9s ease-in-out infinite;
+  main {
+    width: min(420px, 100%); padding: 48px 36px 36px; border-radius: 32px; display: flex; flex-direction: column;
+    background: var(--cartao); border: 1px solid var(--contorno); box-shadow: 0 24px 60px var(--sombra);
   }
-  @keyframes respira { 50% { transform: scale(1.06); } }
-  @media (prefers-reduced-motion: reduce) { .esfera { animation: none; } }
-  main { position: relative; width: min(380px, 100%); text-align: center; }
-  h1 { font-family: Newsreader, Georgia, serif; font-weight: 400; font-size: 40px; color: var(--tinta);
-       margin: 150px 0 6px; letter-spacing: -.01em; }
-  p.sub { color: var(--apoio); margin: 0 0 28px; }
-  form { display: grid; gap: 12px; }
+  h1 { font-weight: 600; font-size: 28px; line-height: 1.2; letter-spacing: -.025em; margin: 0 0 28px; }
+  h1 em { font-weight: 400; color: var(--acao); }
+  form { display: grid; gap: 8px; }
+  label { font-size: 13px; font-weight: 500; color: var(--apoio); }
+  .campo { display: grid; gap: 2px; margin-bottom: 14px; }
   input {
-    width: 100%; padding: 14px 20px; border-radius: 999px; border: 1px solid var(--lilas);
-    background: rgba(255,255,255,.6); font: inherit; color: var(--tinta); outline: none;
-    transition: border-color .3s, background .3s;
+    width: 100%; padding: 10px 0 12px; border: 0; border-bottom: 1px solid var(--linha);
+    background: transparent; font: inherit; font-size: 16px; color: var(--texto); outline: none;
+    transition: border-color .2s;
   }
-  input::placeholder { color: #A39A93; }
-  input:focus { background: rgba(255,255,255,.9); border-color: #A891E6; }
+  input::placeholder { color: var(--apoio); opacity: .7; }
+  input:focus { border-bottom: 2px solid var(--acao); padding-bottom: 11px; }
   button {
-    margin-top: 6px; padding: 14px; border-radius: 999px; border: 1px solid var(--lilas);
-    background: var(--lilas-claro); color: var(--tinta); font: 500 15px Inter, sans-serif; cursor: pointer;
-    transition: background .3s;
+    margin-top: 14px; padding: 15px; border-radius: 999px; border: 0;
+    background: var(--acao); color: var(--acao-texto); font: 600 16px Inter, sans-serif; cursor: pointer;
+    transition: transform .2s, background .2s;
   }
-  button:hover { background: #E2D5FA; }
-  .erro { color: var(--coral); min-height: 1.4em; margin: 14px 0 0; font-size: 14px; }
-  footer { margin-top: 36px; color: var(--apoio); font-size: 12px; }
+  button:hover { background: var(--acao-forte); }
+  button:active { transform: scale(.985); }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 2px solid var(--acao); outline-offset: 3px; }
+  .erro { color: var(--erro); min-height: 1.4em; margin: 14px 0 0; font-size: 14px; font-weight: 500; }
+  .troca { margin: 4px 0 0; font-size: 14px; color: var(--apoio); }
+  .troca a { color: var(--acao); font-weight: 600; text-underline-offset: 3px; }
+  footer { margin-top: 24px; color: var(--apoio); font-size: 12.5px; text-align: center; }
 </style>
 </head>
 <body>
-<div class="esfera" aria-hidden="true"></div>
 <main>
-  <h1>Presença</h1>
-  <p class="sub">Painel do professor</p>
+  <h1>Painel do <em>professor</em></h1>
   <form method="post" action="/entrar">
-    <input name="usuario" placeholder="usuário" autocomplete="username" value="professor" required>
-    <input name="senha" type="password" placeholder="senha" autocomplete="current-password" required autofocus>
+    <div class="campo">
+      <label for="usuario">E-mail</label>
+      <input id="usuario" name="usuario" autocomplete="username" placeholder="voce@ufg.br" required autofocus>
+    </div>
+    <div class="campo">
+      <label for="senha">Senha</label>
+      <input id="senha" name="senha" type="password" autocomplete="current-password" required>
+    </div>
     <button type="submit">Entrar</button>
   </form>
-  <p class="erro" id="erro"></p>
-  <footer>A credencial do professor fica no servidor (segredos.json → painel), nunca no aplicativo.</footer>
+  <p class="erro" id="erro" role="alert"></p>
+  <p class="troca">Ainda não tem conta? <a href="/criar-conta">Criar conta</a></p>
+  <footer>A mesma conta entra no painel e na área do professor do aplicativo.</footer>
 </main>
 <script>
   const e = new URLSearchParams(location.search).get('erro');
   if (e) document.getElementById('erro').textContent =
-    e === 'espera' ? 'Muitas tentativas. Espere um minuto.' : 'Usuário ou senha não conferem.';
+    e === 'espera' ? 'Muitas tentativas. Espere um minuto.' : 'E-mail ou senha não conferem.';
 </script>
 </body>
 </html>

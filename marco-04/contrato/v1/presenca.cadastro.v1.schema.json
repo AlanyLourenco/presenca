@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.cadastro.v1.schema.json",
   "title": "presenca.cadastro.v1",
-  "description": "Identificação do estudante na turma (Marco 4), enviada uma vez no pareamento. O servidor guarda nome e matrícula numa tabela SEPARADA dos eventos (pseudonimização, LGPD art. 13): os eventos só têm o pseudônimo.",
+  "description": "LEGADO (APKs anteriores à entrega final; o app atual manda o presenca.cadastro.v2, com os dados pessoais selados). Identificação do estudante na turma (Marco 4), enviada uma vez no pareamento, a partir do perfil do app. O servidor guarda nome e matrícula numa tabela SEPARADA dos eventos (pseudonimização, LGPD art. 13): os eventos só têm o pseudônimo.",
   "type": "object",
   "required": [
     "eventType",
@@ -37,6 +37,11 @@
     "emMs": {
       "type": "integer",
       "minimum": 0
+    },
+    "email": {
+      "type": "string",
+      "maxLength": 254,
+      "description": "Opcional (entrega final): e-mail institucional informado no perfil do app."
     }
   }
 }

@@ -53,3 +53,10 @@ test('o limiar de 1 m viaja com a turma; valor absurdo vira "não calibrado"', (
   const { limiar1mDbm: _, ...semLimiar } = turma;
   assert.equal(lerTurma(JSON.stringify(semLimiar))!.limiar1mDbm, null);
 });
+
+test('plural concorda com o número', async () => {
+  const { plural } = await import('./plural.ts');
+  assert.equal(plural(1, 'aula', 'aulas'), '1 aula');
+  assert.equal(plural(0, 'aula', 'aulas'), '0 aulas');
+  assert.equal(plural(3, 'mensagem falsa recusada', 'mensagens falsas recusadas'), '3 mensagens falsas recusadas');
+});

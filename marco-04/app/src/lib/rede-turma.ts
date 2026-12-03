@@ -17,13 +17,13 @@ import { abrirEnvelope, envelopar } from './assinatura';
 import { ESPERA_TURMA_MS, topicos } from './config';
 import { minhaIdentidade } from './identidade';
 import { mqtt } from './mqtt';
-import { lerTurma, type Turma } from './turma';
+import { lerTurma, mensagemTurma, type Turma } from './turma';
 
 const chaveDoAdmin = (codigo: string) => `presenca.admin.${codigo}`;
 
 export async function publicarTurma(t: Omit<Turma, 'eventType' | 'publicadoEmMs'>) {
   const eu = await minhaIdentidade();
-  const msg: Turma = { eventType: 'presenca.turma.v1', ...t, publicadoEmMs: Date.now() };
+  const msg = mensagemTurma(t, Date.now());
   const topico = topicos.turma(t.codigo);
   const ok = mqtt.publicar(topico, envelopar(eu.privada, 'admin', topico, msg), { retido: true, qos: 1 });
   if (ok) await SecureStore.setItemAsync(chaveDoAdmin(t.codigo), eu.chavePublica);

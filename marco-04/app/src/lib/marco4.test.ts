@@ -4,9 +4,11 @@ import { Emissor, MedidorBle } from './aparelho.ts';
 import { envelopar, publicaDe } from './assinatura.ts';
 import { conferirComando, montarComando, montarConfirmacao } from './comandos.ts';
 import { HISTERESE_DB } from './config.ts';
-import { abrirRelatorio, relatorioCsv, type Relatorio } from './relatorio.ts';
+import { abrirRelatorioSelado, relatorioCsv, type Relatorio } from './relatorio.ts';
+import { selarJson } from './selo.ts';
 import { montarSensor, ResumoEscalar, ResumoMovimento, ResumoPassos } from './sensores.ts';
-import { aulaEmAndamento, idDaAula, lerTurma, limiaresDa } from './turma.ts';
+import { readFileSync } from 'node:fs';
+import { aulaEmAndamento, idDaAula, lerTurma, limiaresDa, mensagemTurma } from './turma.ts';
 
 const SERVIDOR = '33'.repeat(32);
 const ADMIN = '44'.repeat(32);
@@ -146,11 +148,22 @@ const REL: Relatorio = { eventType: 'presenca.relatorio.v1', turma: 'ABC234', ge
       ultimoContatoMs: 1 },
   ] }] };
 
-test('relatório só vale assinado pelo servidor e da turma certa', () => {
-  const t = 'x/relatorio/ABC234';
-  assert.ok(abrirRelatorio(t, envelopar(SERVIDOR, 'servidor', t, REL), publicaDe(SERVIDOR), 'ABC234').ok);
-  assert.equal(abrirRelatorio(t, envelopar(ESTRANHO, 'servidor', t, REL), publicaDe(SERVIDOR), 'ABC234').ok, false);
-  assert.equal(abrirRelatorio(t, envelopar(SERVIDOR, 'servidor', t, REL), publicaDe(SERVIDOR), 'ZZZ999').ok, false);
+test('relatório: só abre assinado pelo servidor, da turma certa e selado para ESTE celular', () => {
+  const PROF = '44'.repeat(32);
+  const eu = 'tok-aaaabbbb';
+  const t = `x/relatorio/ABC234/${eu}`;
+  const rnd = (n: number) => new Uint8Array(n).map(() => Math.floor(Math.random() * 256));
+  const msg = (selo = selarJson(REL, publicaDe(PROF), rnd), aparelho = eu) =>
+    ({ eventType: 'presenca.relatorio.selado.v1', turma: 'ABC234', aparelho, emitidoEmMs: 1, selo });
+  const abrir = (assinante: string, m: object, turma = 'ABC234', priv = PROF) =>
+    abrirRelatorioSelado(t, envelopar(assinante, 'servidor', t, m), publicaDe(SERVIDOR), turma, eu, priv);
+  const ok = abrir(SERVIDOR, msg());
+  assert.ok(ok.ok && ok.relatorio.aulas[0].alunos[0].nome === 'Silva; Ana');
+  assert.equal(abrir(ESTRANHO, msg()).ok, false);                      // não é o servidor
+  assert.equal(abrir(SERVIDOR, msg(), 'ZZZ999').ok, false);           // outra turma
+  assert.equal(abrir(SERVIDOR, msg(undefined, 'tok-00000000')).ok, false);   // de outro aparelho
+  assert.equal(abrir(SERVIDOR, msg(selarJson(REL, publicaDe(ESTRANHO), rnd))).ok, false);   // selado para outro
+  assert.ok(!JSON.stringify(msg()).includes('Silva'));                // o nome não aparece no broker
 });
 
 test('CSV: ";" e vírgula decimal, e nome com ";" vai entre aspas', () => {
@@ -200,3 +213,21 @@ test('passos: conta só os da janela e calcula a cadência; magnetômetro vai em
   assert.deepEqual(s.passos, { passos: 12, porMinuto: 90 });
   assert.deepEqual(s.magnetometro, { uT: 50, amostras: 1 });
 });
+
+test('pedido de intervalo segue o contrato presenca.pausa.v1', async () => {
+  const { montarPausa } = await import('./pausa-msg.ts');
+  const m = montarPausa('tok-1234abcd', 'ABC234', 'iniciar', 5);
+  assert.deepEqual(m, { eventType: 'presenca.pausa.v1', aluno: 'tok-1234abcd', turma: 'ABC234', acao: 'iniciar', emitidoEmMs: 5 });
+});
+
+test('turma publicada segue o contrato: os campos locais (papel, publicada) não vão para a rede', () => {
+  const schema = JSON.parse(readFileSync(new URL('../../../contrato/v1/presenca.turma.v1.schema.json', import.meta.url), 'utf8'));
+  const local = { codigo: 'ABC234', nome: 'Ubíquos', sala: 'sala-pc', periodos: [], aulaAgora: null, limiar1mDbm: -62,
+                  limiares: { 'anc-pc-2': -60 }, papel: 'admin', publicada: true, eventType: 'presenca.turma.v1',
+                  publicadoEmMs: 1 } as const;
+  const m = mensagemTurma(local, 99);
+  for (const k of Object.keys(m)) assert.ok(k in schema.properties, `campo fora do contrato: ${k}`);
+  for (const k of schema.required) assert.ok(k in m, `falta o campo ${k}`);
+  assert.equal(m.publicadoEmMs, 99);
+});
+

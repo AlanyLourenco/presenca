@@ -33,10 +33,19 @@ manda nada pela rede e nunca fala com o broker.
 
 ```powershell
 arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
-arduino-cli compile --fqbn esp32:esp32:esp32doit-devkit-v1 esp32-ancora
-arduino-cli upload  --fqbn esp32:esp32:esp32doit-devkit-v1 -p COM5 esp32-ancora   # a sua porta
+arduino-cli core install esp32:esp32@3.3.13 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=huge_app esp32-ancora
+arduino-cli upload  --fqbn esp32:esp32:esp32:PartitionScheme=huge_app -p COM7 esp32-ancora   # a sua porta
 ```
+
+Testado em 2026-12-01 numa placa com CP2102 (driver *CP210x Universal Windows Driver*):
+
+- **Pacote 3.x, não 4.0.** O pacote esp32 4.0 trocou a biblioteca de Bluetooth e não tem mais
+  `BLEDevice.h`; o sketch compila na 3.3.13.
+- **Partição "Huge APP".** Wi-Fi + Bluetooth juntos dão ~1,67 MB e não cabem na partição
+  padrão (1,3 MB). A placa *DOIT ESP32 DEVKIT V1* não oferece outra partição, então grava-se
+  como **ESP32 Dev Module** (mesmo chip) com *Partition Scheme → Huge APP (3MB No OTA)*. Na
+  Arduino IDE: *Ferramentas → Placa → ESP32 Dev Module* e *Ferramentas → Partition Scheme*.
 
 ## 3. Conferir
 

@@ -3,21 +3,21 @@
  *
  * Enquanto a tela da turma está aberta, o celular escuta as âncoras (o
  * notebook e o ESP32) por Bluetooth e mostra o sinal. Durante a aula:
- *   - a cada 5 s manda o HEARTBEAT (v3, com turma e aula) e o SENSOR
- *     (acelerômetro e bateria), os dois assinados;
+ *   - a cada 1 s manda o HEARTBEAT (v3, com turma e aula) e, a cada 5 s, o
+ *     SENSOR (acelerômetro e bateria), os dois assinados;
  *   - retém o que não conseguiu mandar (sem rede) e manda depois;
  *   - escuta o estado e os avisos do servidor (só aceita assinados por ele).
  *
  * A batida vem de dois relógios: o setInterval da tela (app na frente) e o
  * serviço em segundo plano (tela apagada). Os dois chamam `bater`, que só
- * manda se já passaram 5 s desde a última vez.
+ * manda se já passou 1 s desde a última vez.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Emissor, type Anomalia } from './aparelho';
 import { abrirDe, envelopar } from './assinatura';
 import {
-  CHAVE_PUBLICA_SERVIDOR, INTERVALO_HEARTBEAT_MS, INTERVALO_TELA_MS, SALAS, SALA_PADRAO, topicos,
-  VALIDADE_ESTADO_MS,
+  CHAVE_PUBLICA_SERVIDOR, INTERVALO_HEARTBEAT_MS, INTERVALO_SENSOR_MS, INTERVALO_TELA_MS, MAX_DRENO_POR_BATIDA,
+  SALAS, SALA_PADRAO, topicos, VALIDADE_ESTADO_MS,
 } from './config';
 import type { Eu } from './identidade';
 import { mqtt } from './mqtt';
@@ -28,7 +28,7 @@ import { useSensores } from './usar-sensores';
 
 /** presenca.estado.v1 — o que o servidor decidiu. */
 export interface EstadoServidor {
-  estado: 'PRESENTE' | 'AUSENCIA_TOLERADA' | 'FORA';
+  estado: 'PRESENTE' | 'AUSENCIA_TOLERADA' | 'FORA' | 'PAUSA_PROGRAMADA';
   acumuladoS: number;
   provisorioS: number;
   percentual: number;
@@ -38,6 +38,10 @@ export interface EstadoServidor {
   dentroPoligono: boolean | null;
   encerrada: boolean;
   emitidoEmMs: number;
+  /** Intervalo do professor: quando acaba (ausente = até o professor retomar). */
+  pausaAteMs?: number;
+  /** Depois do intervalo, ainda fora: segundos até a tolerância voltar a ser gasta. */
+  margemRestanteS?: number;
 }
 
 export interface AvisoServidor {
@@ -108,6 +112,7 @@ export function useAparelho({ eu, sala, turma, aulaId, ativo, limiares, aoAviso,
   useEffect(() => {
     let e: Emissor | null = null;
     let ultimaBatida = 0;
+    let ultimoSensorEm = 0;
     let nSensor = 0;
     if (eu && ativo && aulaId) {
       e = new Emissor(
@@ -128,9 +133,12 @@ export function useAparelho({ eu, sala, turma, aulaId, ativo, limiares, aoAviso,
       if (!forcar && t - ultimaBatida < INTERVALO_HEARTBEAT_MS - FOLGA_MS) return;
       ultimaBatida = t;
       const conectado = mqtt.conectado && !e.redeSimuladaCaida;
-      e.drenar(mqtt.conectado);
+      e.drenar(mqtt.conectado, MAX_DRENO_POR_BATIDA);
       e.heartbeat(medidor.current, t, mqtt.conectado);
-      // Sensor: o dado do celular vai para o broker junto com cada heartbeat.
+      setEnvio({ sequencia: e.sequencia, fila: e.fila.length, descartados: e.descartadosFila, sensores: nSensor });
+      // Sensor: o resumo do celular vai para o broker a cada 5 s (junto com um heartbeat).
+      if (t - ultimoSensorEm < INTERVALO_SENSOR_MS - FOLGA_MS) return;
+      ultimoSensorEm = t;
       const s = montarSensor({ aluno: eu.aluno, deviceId: eu.deviceId, turma }, e.bootId, ++nSensor, t,
                              sensores.movimento.current.fechar(), sensores.bateria.current, {
                                giroscopio: sensores.giroscopio.current.fechar(3),
@@ -143,7 +151,6 @@ export function useAparelho({ eu, sala, turma, aulaId, ativo, limiares, aoAviso,
         mqtt.publicar(topicos.sensor(sala), envelopar(eu.privada, eu.aluno, topicos.sensor(sala), s));
       }
       setUltimoSensor(s);
-      setEnvio({ sequencia: e.sequencia, fila: e.fila.length, descartados: e.descartadosFila, sensores: nSensor });
     };
 
     if (e) aoBater(() => bater());            // relógio do segundo plano

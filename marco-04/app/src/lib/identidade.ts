@@ -16,7 +16,6 @@ import * as SecureStore from 'expo-secure-store';
 import { identidadeDaChave, publicaDe } from './assinatura';
 
 const CHAVE = 'presenca.chave-ed25519';
-const PIN_ADMIN = 'presenca.pin-admin';
 
 export interface Eu {
   aluno: string;        // tok-xxxxxxxx — o que o servidor vê
@@ -39,20 +38,4 @@ export async function minhaIdentidade(): Promise<Eu> {
   const chavePublica = publicaDe(privada);
   cache = { ...identidadeDaChave(chavePublica), chavePublica, privada };
   return cache;
-}
-
-// ---- PIN do admin: guardado só como hash -----------------------------------
-const hashPin = (pin: string) =>
-  Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, 'presenca-admin:' + pin);
-
-export async function temPinAdmin() {
-  return (await SecureStore.getItemAsync(PIN_ADMIN)) !== null;
-}
-
-export async function definirPinAdmin(pin: string) {
-  await SecureStore.setItemAsync(PIN_ADMIN, await hashPin(pin));
-}
-
-export async function conferirPinAdmin(pin: string) {
-  return (await SecureStore.getItemAsync(PIN_ADMIN)) === (await hashPin(pin));
 }

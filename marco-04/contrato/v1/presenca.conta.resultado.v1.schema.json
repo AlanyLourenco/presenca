@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.conta.resultado.v1.schema.json",
+  "title": "presenca.conta.resultado.v1",
+  "description": "Servidor -> app (conta/resposta/<pedidoId>): entrou ou não. Assinado pelo servidor.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "pedidoId",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.conta.resultado.v1"
+    },
+    "pedidoId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16,32}$"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "nome": {
+      "type": "string"
+    },
+    "email": {
+      "type": "string"
+    },
+    "admin": {
+      "type": "boolean"
+    },
+    "motivo": {
+      "type": "string"
+    }
+  }
+}

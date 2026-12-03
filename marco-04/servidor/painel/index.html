@@ -4,132 +4,205 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Presença · painel do professor</title>
+<script>
+  // Tema antes de desenhar (sem piscar): claro, escuro ou o do sistema.
+  (function () {
+    const p = localStorage.getItem('presenca.tema') || 'claro';
+    const escuro = p === 'escuro' || (p === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+  })();
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400;0,14..32,500;0,14..32,600;1,14..32,400&display=swap" rel="stylesheet">
 <style>
+  /* Paleta revista em 2026-12-01 (2ª vez, pedido dela): sem amarelo e sem brilho no fundo.
+     Fundo liso, cartões em superfície própria, AÇÃO em índigo. O escuro tem tabela própria:
+     fundo, cartão e bloco interno em degraus diferentes e cartão com contorno.
+     Mesmos valores do app (app/src/ui/tema.ts); tabela em marco-04/CLAUDE.md. */
   :root {
-    --creme: #FBF4EC; --pessego: #F9E6D8; --lilas-fundo: #EFE7F6;
-    --lilas: #C9B8F0; --lilas-claro: #EDE4FB; --tinta: #1E1B18; --texto: #3A3531;
-    --apoio: #6F665F; --linha: rgba(60, 40, 30, .08);
-    --cartao: rgba(255, 255, 255, .62); --cartao-forte: rgba(255, 255, 255, .82);
-    --verde: #8FD19E; --laranja: #F2A65A; --coral: #F07C6C; --azul: #7FB2F0; --roxo: #B9A6F2;
-    --erro: #B9473A;
+    --fundo: #EEF2FF; --cartao: #FFFFFF; --contorno: transparent; --vidro: #FFFFFF; --painel: #EEF1FB;
+    --tinta: #1E1B4B; --texto: #1E1B4B; --apoio: #4B5470; --linha: #D9DEF0;
+    --acao: #4F46E5; --acao-texto: #FFFFFF; --acao-forte: #4338CA;
+    --acao-suave: #E0E7FF; --acao-suave-texto: #3730A3; --aviso-fundo: #FFEDD5;
+    --verde: #22C55E; --laranja: #F59E0B; --coral: #EF4444; --azul: #3B82F6; --roxo: #8B5CF6;
+    --erro: #DC2626; --cabecalho: rgba(238, 242, 255, .85); --sombra: rgba(30, 27, 75, .08);
   }
+  /* Tema escuro (Conta > Aparência; "sistema" segue o aparelho). */
+  :root[data-tema="escuro"] {
+    --fundo: #0B0E1A; --cartao: #151A2D; --contorno: #232A47; --vidro: #1C2238; --painel: #1F2640;
+    --tinta: #E7E9F7; --texto: #E7E9F7; --apoio: #A4ABC8; --linha: #2C3455;
+    --acao: #8B93FF; --acao-texto: #0B0E1A; --acao-forte: #A5ACFF;
+    --acao-suave: #262D57; --acao-suave-texto: #C7CCFF; --aviso-fundo: #3A2614;
+    --verde: #4ADE80; --laranja: #FBBF24; --coral: #F87171; --azul: #60A5FA; --roxo: #A78BFA;
+    --erro: #F87171; --cabecalho: rgba(11, 14, 26, .85); --sombra: rgba(0, 0, 0, .4);
+  }
+  .conta-grade { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+  .conta-grade .cartao { display: grid; gap: 14px; align-content: start; }
+  .linha-campo { display: grid; gap: 2px; }
+  .linha-campo label { font-size: 13px; color: var(--apoio); }
+  .linha-campo input {
+    border: 0; border-bottom: 1px solid var(--linha); background: transparent; padding: 8px 0 10px;
+    font: inherit; font-size: 16px; color: var(--texto); outline: none;
+  }
+  .linha-campo input:focus { border-bottom: 2px solid var(--acao); padding-bottom: 9px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip-turma { display: inline-flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; border-radius: 999px;
+    background: var(--painel); font-weight: 500; letter-spacing: .04em; }
+  .chip-turma button { width: 28px; height: 28px; border-radius: 50%; border: 0; background: var(--cartao);
+    color: var(--texto); cursor: pointer; font-size: 16px; line-height: 1; }
+  .opcoes { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--painel); width: fit-content; }
+  .opcoes button { border: 0; background: transparent; padding: 9px 16px; border-radius: 999px; font: 500 14px Inter, sans-serif;
+    color: var(--apoio); cursor: pointer; }
+  .opcoes button[aria-pressed="true"] { background: var(--acao); color: var(--acao-texto); }
+  .botao-tinta { justify-self: start; border: 0; border-radius: 999px; padding: 12px 22px; background: var(--acao);
+    color: var(--acao-texto); font: 500 15px Inter, sans-serif; cursor: pointer; }
+  .erro-campo { color: var(--erro); font-size: 14px; min-height: 1.3em; margin: 0; }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
   body {
     margin: 0; min-height: 100vh; font: 15px/1.5 Inter, system-ui, sans-serif; color: var(--texto);
-    background:
-      radial-gradient(70vw 70vw at -10% 110%, var(--pessego), transparent 60%),
-      radial-gradient(60vw 60vw at 110% -10%, var(--lilas-fundo), transparent 60%),
-      var(--creme);
-    background-attachment: fixed;
+    background: var(--fundo);
   }
-  .esfera {
-    position: fixed; top: 70px; left: 50%; width: 320px; height: 320px; translate: -50% 0;
-    border-radius: 50%; filter: blur(38px); opacity: .7; pointer-events: none; z-index: 0;
-    background: radial-gradient(circle at 40% 40%, #E8D9FA, #C9B8F0 55%, #F4C9E6 75%, transparent 76%);
-    animation: respira 10s ease-in-out infinite;
-  }
-  @keyframes respira { 50% { transform: scale(1.07); } }
-  @media (prefers-reduced-motion: reduce) { .esfera { animation: none; } * { transition: none !important; } }
+  .esfera { display: none; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
   header {
     position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-    padding: 14px clamp(16px, 4vw, 40px); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-    background: rgba(251, 244, 236, .55);
+    padding: 16px clamp(16px, 4vw, 40px); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    background: var(--cabecalho);
   }
   .redondo {
-    width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
-    background: var(--cartao); border: 1px solid var(--linha); color: var(--tinta); cursor: pointer;
+    width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--vidro); border: 0; color: var(--tinta); cursor: pointer;
     transition: background .3s; text-decoration: none;
   }
-  .redondo:hover { background: var(--cartao-forte); }
-  nav { display: flex; gap: clamp(12px, 3vw, 32px); }
-  nav a { font-family: Newsreader, Georgia, serif; font-size: 20px; color: var(--apoio); text-decoration: none; }
-  nav a.ativo { color: var(--tinta); }
+  .redondo:hover { background: var(--cartao); }
+  nav { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--vidro); }
+  nav a { padding: 9px 18px; border-radius: 999px; font-size: 14.5px; font-weight: 500; color: var(--apoio);
+          text-decoration: none; transition: background .3s, color .3s; }
+  nav a.ativo { color: var(--acao-suave-texto); background: var(--acao-suave); font-weight: 600; }
   main { position: relative; z-index: 1; max-width: 1080px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px) 80px; }
 
-  .ola { text-align: center; padding: 200px 0 26px; }
-  h1, h2, h3 { font-family: Newsreader, Georgia, serif; font-weight: 400; color: var(--tinta); margin: 0; letter-spacing: -.01em; }
-  h1 { font-size: clamp(30px, 5vw, 42px); }
-  h2 { font-size: 26px; margin: 34px 0 14px; }
-  .sub { color: var(--apoio); margin: 8px 0 0; }
+  .ola { padding: 32px 0 20px; }
+  h1, h2, h3 { font-weight: 500; color: var(--tinta); margin: 0; letter-spacing: -.035em; }
+  h1 { font-size: clamp(30px, 3.6vw, 42px); line-height: 1.15; }  /* uma linha só (pedido dela) */
+  h1 em { font-weight: 400; color: var(--acao); }
+  h2 { font-size: 24px; margin: 40px 0 16px; letter-spacing: -.02em; }
+  .sub { color: var(--apoio); margin: 14px 0 0; font-size: 16px; }
 
-  .faixa {
-    display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; padding: 12px;
-    border-radius: 22px; background: rgba(255, 255, 255, .4); width: fit-content; margin: 0 auto 26px;
-  }
+  .faixa { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; }
   .pilula-status {
-    display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 16px;
-    background: var(--cartao); border: 1px solid var(--linha); font-size: 14px;
+    display: flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px;
+    background: var(--vidro); border: 1px solid var(--linha); font-size: 14px; color: var(--texto);
   }
-  .ponto { width: 14px; height: 14px; border-radius: 50%; filter: blur(1.5px); flex: none; }
+  .ponto { width: 9px; height: 9px; border-radius: 50%; flex: none; }
   .ponto.verde { background: var(--verde); } .ponto.laranja { background: var(--laranja); }
   .ponto.coral { background: var(--coral); } .ponto.azul { background: var(--azul); } .ponto.roxo { background: var(--roxo); }
 
-  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
   .cartao {
-    background: var(--cartao); border: 1px solid var(--linha); border-radius: 20px; padding: 18px 20px;
-    transition: background .3s, transform .3s;
+    background: var(--cartao); border-radius: 28px; padding: 20px 22px; border: 1px solid var(--contorno);
+    transition: transform .3s ease-out, box-shadow .3s;
   }
-  a.cartao { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 26px; min-height: 140px; }
-  a.cartao:hover { background: var(--cartao-forte); transform: translateY(-2px); }
-  .cartao .nome { font-family: Newsreader, Georgia, serif; font-size: 22px; color: var(--tinta); }
-  .icone { width: 26px; height: 26px; stroke: #2B2622; stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-  .apoio { color: var(--apoio); font-size: 13px; }
+  a.cartao { color: inherit; text-decoration: none; display: flex; flex-direction: column; gap: 14px; }
+  a.cartao:hover { transform: translateY(-3px); box-shadow: 0 18px 40px var(--sombra); }
+  .cabeca { display: flex; align-items: center; gap: 12px; }
+  .cabeca .bola { width: 46px; height: 46px; border-radius: 50%; background: var(--painel); display: grid; place-items: center; flex: none; }
+  .cartao .nome { font-size: 19px; font-weight: 500; letter-spacing: -.02em; color: var(--tinta); }
+  .bloco { background: var(--painel); border-radius: 22px; padding: 18px; min-height: 120px;
+           display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+  .bloco .grande { font-size: 30px; font-weight: 500; letter-spacing: -.035em; line-height: 1.05; color: var(--tinta); }
+  .pilula-seta { align-self: flex-end; display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px;
+                 border-radius: 999px; background: var(--acao-suave); color: var(--acao-suave-texto); font-weight: 600; font-size: 14.5px;
+                 transition: background .2s, color .2s; }
+  a.cartao:hover .pilula-seta { background: var(--acao); color: var(--acao-texto); }
+  .pilula-seta i { display: grid; place-items: center; }
+  .pilula-seta i svg { stroke: currentColor; width: 16px; height: 16px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .icone { width: 22px; height: 22px; stroke: var(--tinta); stroke-width: 1.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .apoio { color: var(--apoio); font-size: 13.5px; }
 
-  .barra-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 18px 0 8px; }
+  .barra-acoes { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 18px 0 16px; }
   .botao {
-    display: inline-flex; align-items: center; gap: 8px; padding: 9px 18px; border-radius: 999px;
-    border: 1px solid var(--lilas); background: var(--cartao); color: var(--tinta); font: 500 14px Inter, sans-serif;
-    cursor: pointer; text-decoration: none; transition: background .3s;
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 999px;
+    border: 0; background: var(--cartao); color: var(--tinta); font: 500 14px Inter, sans-serif;
+    cursor: pointer; text-decoration: none; transition: background .3s, transform .2s;
   }
-  .botao:hover { background: var(--lilas-claro); }
-  .botao.principal { background: var(--lilas-claro); }
-  .botao.perigo { border-color: #E9B4AB; color: var(--erro); }
-  .botao.pequeno { padding: 6px 13px; font-size: 13px; }
-  .botao[disabled] { opacity: .5; cursor: default; }
+  .botao:hover { background: var(--painel); }
+  .botao:active { transform: scale(.98); }
+  .botao.principal { background: var(--acao); color: var(--acao-texto); }
+  .botao.principal:hover { background: var(--acao-forte); }
+  .botao.perigo { background: transparent; border: 1px solid var(--erro); color: var(--erro); }
+  .botao.pequeno { padding: 7px 14px; font-size: 13px; background: var(--painel); }
+  .botao.pequeno:hover { background: var(--acao-suave); color: var(--acao-suave-texto); }
+  .botao.pequeno.perigo { background: transparent; }
+  .botao[disabled] { opacity: .45; cursor: default; }
+  .botao:focus-visible, .chip:focus-visible, nav a:focus-visible, .redondo:focus-visible, a.cartao:focus-visible {
+    outline: 2px solid var(--acao); outline-offset: 3px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; }
-  .chip { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--linha); background: rgba(255,255,255,.45);
-          cursor: pointer; font-size: 13px; color: var(--texto); }
-  .chip.ativo { border-color: var(--lilas); background: var(--lilas-claro); color: var(--tinta); }
+  .chip { padding: 8px 16px; border-radius: 999px; border: 1px solid var(--linha); background: var(--vidro);
+          cursor: pointer; font: 14px Inter, sans-serif; color: var(--texto); transition: background .3s, color .3s; }
+  .chip.ativo { border-color: var(--acao); background: var(--acao); color: var(--acao-texto); }
 
-  .aluno { display: grid; grid-template-columns: 76px 1fr; gap: 18px; align-items: start; margin-bottom: 12px; }
-  .anel { position: relative; width: 76px; height: 76px; }
-  .anel svg { width: 76px; height: 76px; transform: rotate(-90deg); }
-  .anel .valor { position: absolute; inset: 0; display: grid; place-items: center; font: 500 16px Newsreader, serif; color: var(--tinta); }
-  .anel .miolo { position: absolute; inset: 22px; border-radius: 50%; filter: blur(7px); opacity: .9; }
-  .linha-aluno { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
-  .linha-aluno .nome { font-family: Newsreader, Georgia, serif; font-size: 21px; color: var(--tinta); }
-  .estado { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; }
-  .sensores { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 12px; }
-  .sensor { display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px; border-radius: 999px;
-            background: rgba(255,255,255,.5); border: 1px solid var(--linha); font-size: 12.5px; color: var(--texto); }
-  .sensor .icone { width: 16px; height: 16px; }
-  .sensor.alerta { border-color: #F3C3A0; background: #FDF0E6; }
+  .aluno { display: grid; grid-template-columns: 84px 1fr; gap: 20px; align-items: start; margin-bottom: 14px; }
+  .anel { position: relative; width: 84px; height: 84px; border-radius: 50%; background: var(--painel); }
+  .anel svg { width: 84px; height: 84px; transform: rotate(-90deg); }
+  .anel .valor { position: absolute; inset: 0; display: grid; place-items: center; font: 500 18px Inter, sans-serif;
+                 letter-spacing: -.02em; color: var(--tinta); }
+  .anel .miolo { display: none; }
+  .linha-aluno { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .linha-aluno .nome { font-size: 20px; font-weight: 500; letter-spacing: -.02em; color: var(--tinta); }
+  .estado { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; padding: 6px 14px;
+            border-radius: 999px; border: 1px solid var(--linha); }
+  .sensores { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
+  .sensor { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px;
+            border: 1px solid var(--linha); font-size: 12.5px; color: var(--texto); }
+  .sensor .icone { width: 15px; height: 15px; }
+  .sensor.alerta { border-color: transparent; background: var(--aviso-fundo); }
   code { font: 12.5px ui-monospace, Consolas, monospace; color: var(--apoio); }
 
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   th { text-align: left; font-weight: 500; color: var(--apoio); padding: 8px 10px; border-bottom: 1px solid var(--linha); }
-  td { padding: 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  td { padding: 12px 10px; border-bottom: 1px solid var(--linha); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
   .tabela { overflow-x: auto; }
 
   .aviso { position: fixed; left: 50%; bottom: 28px; translate: -50% 0; z-index: 10; max-width: calc(100% - 32px);
-           padding: 12px 22px; border-radius: 999px; background: var(--cartao-forte); border: 1px solid var(--lilas);
-           box-shadow: 0 10px 40px rgba(80, 60, 120, .12); opacity: 0; transition: opacity .4s; pointer-events: none; }
+           padding: 14px 24px; border-radius: 999px; background: var(--tinta); color: var(--fundo);
+           box-shadow: 0 16px 40px var(--sombra); opacity: 0; transition: opacity .4s; pointer-events: none; }
   .aviso.ver { opacity: 1; }
   .vazio { text-align: center; color: var(--apoio); padding: 30px; }
 
+  /* Mapa ao vivo */
+  .mapa-grade { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .mapa-cartao { padding: 14px; }
+  .mapa-cartao canvas { display: block; width: 100%; aspect-ratio: 16 / 10; border-radius: 20px; background: var(--painel); }
+  .legenda { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 12px 6px 2px; font-size: 13px; color: var(--apoio); }
+  .legenda span { display: inline-flex; align-items: center; gap: 7px; }
+  .legenda .onda { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--acao); opacity: .7; }
+  .legenda .area { width: 14px; height: 14px; border-radius: 50%; background: var(--acao-suave); border: 1px dashed var(--acao); }
+  .lista-vivo { display: grid; gap: 10px; }
+  .vivo { background: var(--cartao); border: 1px solid var(--contorno); border-radius: 22px; padding: 14px 16px;
+          display: grid; gap: 8px; cursor: default; transition: box-shadow .2s; }
+  .vivo.destaque { box-shadow: 0 0 0 2px var(--acao); }
+  .vivo .topo { display: flex; align-items: center; gap: 10px; }
+  .vivo .topo .nome { font-weight: 500; font-size: 16px; color: var(--tinta); flex: 1; min-width: 0;
+                      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vivo .sinais { display: grid; gap: 4px; font-size: 12.5px; color: var(--apoio); }
+  .vivo .sinal { display: grid; grid-template-columns: 74px 1fr 92px; gap: 8px; align-items: center; }
+  .vivo .barra { height: 6px; border-radius: 3px; background: var(--painel); overflow: hidden; }
+  .vivo .barra i { display: block; height: 100%; background: var(--acao); border-radius: 3px; transition: width .6s; }
+  .vivo .sinal b { font-weight: 500; color: var(--texto); text-align: right; font-variant-numeric: tabular-nums; }
+  @media (max-width: 900px) { .mapa-grade { grid-template-columns: 1fr; } }
+
   @media (max-width: 560px) {
-    .ola { padding-top: 160px; }
+    .ola { padding-top: 32px; }
     .aluno { grid-template-columns: 1fr; }
-    nav a { font-size: 17px; }
+    nav a { padding: 8px 12px; font-size: 13.5px; }
   }
   @media print {
     header, .esfera, .barra-acoes .botao, .acoes, .aviso { display: none !important; }
     body { background: #fff; }
-    .cartao { background: #fff; border-color: #ddd; break-inside: avoid; }
+    .cartao { background: #fff; border: 1px solid #ddd; break-inside: avoid; }
     .ola { padding-top: 0; }
   }
 </style>
@@ -142,7 +215,9 @@
   </a>
   <nav>
     <a href="#/" id="nav-geral">Visão geral</a>
+    <a href="#/ao-vivo" id="nav-vivo">Ao vivo</a>
     <a href="#/seguranca" id="nav-seg">Segurança</a>
+    <a href="#/conta" id="nav-conta">Conta</a>
   </nav>
   <form method="post" action="/sair" style="margin:0">
     <button class="redondo" title="Sair" aria-label="Sair">
@@ -155,6 +230,8 @@
 
 <script>
 const $ = (s) => document.querySelector(s);
+/** "1 aula" / "3 aulas": concordância de verdade, em vez de "aula(s)". */
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ICONES = {
   turma: '<path d="M4 6.5h16M4 12h10M4 17.5h7"/><circle cx="18" cy="16" r="3"/>',
@@ -165,11 +242,21 @@ const ICONES = {
   andar: '<path d="M4 20h16M6 20V9l6-4 6 4v11M10 20v-5h4v5"/>',
   luz: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
   escudo: '<path d="M12 3 5 6v5.5c0 4.4 3 7.6 7 9.5 4-1.9 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/>',
+  passos: '<path d="M8 3.5c1.8 0 2.8 2 2.5 4.5S9 12 7.5 12 5.2 10 5.5 7.5 6.4 3.5 8 3.5zM6.5 14.5h3l-.4 3.2a1.6 1.6 0 0 1-3.1-.2zM16 8.5c1.6 0 2.6 2 2.3 4.4S16.9 17 15.5 17s-2.2-2-1.9-4.1.8-4.4 2.4-4.4zM14.5 19h3l-.3 1.3a1.5 1.5 0 0 1-2.9-.1z"/>',
+  campo: '<path d="M7 4v7a5 5 0 0 0 10 0V4M7 4h3v7a2 2 0 0 0 4 0V4h3M7 7.5h3M14 7.5h3"/>',
   banco: '<ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/>',
 };
 const icone = (n) => `<svg class="icone" viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
 
 let atualizar = null;
+let eu = null;                       // a conta que entrou: {nome, email, admin, turmas}
+async function quemSou() { if (!eu) eu = await api('/api/eu'); return eu; }
+const primeiroNome = () => eu && !eu.admin ? eu.nome.split(' ')[0] : 'professor';
+function aplicarTema(p) {
+  localStorage.setItem('presenca.tema', p);
+  const escuro = p === 'escuro' || (p === 'sistema' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.dataset.tema = escuro ? 'escuro' : 'claro';
+}
 function aviso(texto) {
   const a = $('#aviso'); a.textContent = texto; a.classList.add('ver');
   clearTimeout(aviso.t); aviso.t = setTimeout(() => a.classList.remove('ver'), 3800);
@@ -187,61 +274,70 @@ function saudacao() {
   const h = new Date().getHours();
   return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
 }
-const ESTADO = { PRESENTE: ['verde', 'na sala'], AUSENCIA_TOLERADA: ['laranja', 'fora (dentro da tolerância)'], FORA: ['coral', 'fora'] };
+const ESTADO = { PRESENTE: ['verde', 'na sala'], AUSENCIA_TOLERADA: ['laranja', 'fora (dentro da tolerância)'], FORA: ['coral', 'fora'],
+                 PAUSA_PROGRAMADA: ['azul', 'intervalo'] };
 
 function anel(pct, cor) {
   const r = 32, c = 2 * Math.PI * r, f = Math.max(0, Math.min(100, pct)) / 100;
   return `<div class="anel"><div class="miolo" style="background:var(--${cor})"></div>
-    <svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="${r}" fill="none" stroke="rgba(60,40,30,.08)" stroke-width="3"/>
-    <circle cx="38" cy="38" r="${r}" fill="none" stroke="var(--${cor})" stroke-width="3" stroke-linecap="round"
+    <svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="${r}" fill="none" stroke="var(--linha)" stroke-width="5"/>
+    <circle cx="38" cy="38" r="${r}" fill="none" stroke="var(--${cor})" stroke-width="5" stroke-linecap="round"
       stroke-dasharray="${c * f} ${c}"/></svg><div class="valor">${Math.round(pct)}%</div></div>`;
 }
 
 // ------------------------------------------------------------ visão geral
 async function telaGeral() {
-  const [saude, turmas] = await Promise.all([api('/api/saude'), api('/api/turmas').catch(() => null)]);
+  const [saude, turmas] = await Promise.all([api('/api/saude'), api('/api/turmas').catch(() => null), quemSou()]);
   const ancoraOk = saude.ancorasMudas.length === 0;
   const status = [
     [saude.banco === 'online' ? 'verde' : 'coral', `Banco ${saude.banco === 'online' ? 'gravando' : 'fora do ar'}`],
     [saude.broker ? 'verde' : 'coral', `Broker ${saude.broker ? 'conectado' : 'desconectado'}`],
     [saude.filaBanco ? 'laranja' : 'azul', `Fila ${saude.filaBanco}`],
     [ancoraOk ? 'roxo' : 'coral', ancoraOk ? `Âncora ${saude.ancoras.join(', ')}` : `Âncora muda: ${saude.ancorasMudas.join(', ')}`],
-    [saude.silenciosos.length ? 'laranja' : 'verde', saude.silenciosos.length ? `${saude.silenciosos.length} celular(es) em silêncio` : 'Nenhum silêncio'],
+    [saude.silenciosos.length ? 'laranja' : 'verde', saude.silenciosos.length ? plural(saude.silenciosos.length, 'celular em silêncio', 'celulares em silêncio') : 'Nenhum silêncio'],
   ];
   const aberto = saude.sessoesAbertas;
   $('#tela').innerHTML = `
     <section class="ola">
-      <h1>${saudacao()}, professor!</h1>
-      <p class="sub">${aberto ? `Acompanhando ${aberto} aluno(s) em aula agora…` : 'Nenhuma aula em andamento.'}</p>
+      <h1>${saudacao()}, <em>${esc(primeiroNome())}</em></h1>
+      <p class="sub">${aberto ? `Acompanhando ${plural(aberto, 'aluno', 'alunos')} em aula agora…` : 'Nenhuma aula em andamento.'}</p>
     </section>
     <div class="faixa">${status.map(([c, t]) => `<div class="pilula-status"><span class="ponto ${c}"></span>${esc(t)}</div>`).join('')}</div>
     <h2>Turmas</h2>
     ${turmas === null ? '<p class="vazio">Banco fora do ar: as turmas voltam quando ele voltar.</p>'
-      : turmas.length === 0 ? '<p class="vazio">Nenhuma aula registrada ainda. Crie a turma e inicie a aula pelo aplicativo.</p>'
+      : turmas.length === 0 ? (eu.admin ? '<p class="vazio">Nenhuma aula registrada ainda. Crie a turma e inicie a aula pelo aplicativo.</p>'
+        : '<p class="vazio">Sua conta ainda não tem turmas. Crie a turma no aplicativo e <a href="#/conta">adicione o código em Conta</a>.</p>')
       : `<div class="grade">${turmas.map((t) => `
-        <a class="cartao" href="#/turma/${esc(t.turma)}">${icone('turma')}
-          <div><div class="nome">${esc(t.turma)}</div>
-          <div class="apoio">${t.aulas} aula(s) · ${t.alunos} aluno(s) · ${quando(t.ultima)}</div></div></a>`).join('')}
-        <a class="cartao" href="#/seguranca">${icone('escudo')}<div><div class="nome">Segurança</div>
-          <div class="apoio">mensagens recusadas e comandos enviados</div></div></a></div>`}`;
+        <a class="cartao" href="#/turma/${esc(t.turma)}">
+          <div class="cabeca"><span class="bola">${icone('turma')}</span>
+            <div><div class="nome">Turma ${esc(t.turma)}</div><div class="apoio">última aula ${quando(t.ultima)}</div></div></div>
+          <div class="bloco"><div class="grande">${plural(t.alunos, 'aluno', 'alunos')}<br><span class="apoio" style="font-size:15px;letter-spacing:0">${t.aulas ? plural(t.aulas, 'aula registrada', 'aulas registradas') : 'nenhuma aula ainda'}</span></div>
+            <span class="pilula-seta">Relatório<i><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5 18.5 12 13 17.5"/></svg></i></span></div></a>`).join('')}
+        <a class="cartao" href="#/seguranca">
+          <div class="cabeca"><span class="bola">${icone('escudo')}</span>
+            <div><div class="nome">Segurança</div><div class="apoio">mensagens recusadas e comandos</div></div></div>
+          <div class="bloco"><div class="grande">Registro<br><span class="apoio" style="font-size:15px;letter-spacing:0">recusas e comandos</span></div>
+            <span class="pilula-seta">Abrir<i><svg viewBox="0 0 24 24"><path d="M5 12h13M13 6.5 18.5 12 13 17.5"/></svg></i></span></div></a></div>`}`;
 }
 
 // ------------------------------------------------------------ turma
 let aulaEscolhida = {};
 async function telaTurma(turma) {
-  const rel = await api(`/api/turmas/${turma}/relatorio`);
+  const [rel, pausa] = await Promise.all([api(`/api/turmas/${turma}/relatorio`),
+                                         api(`/api/turmas/${turma}/pausa`).catch(() => null)]);
   const aulas = rel.aulas;
-  if (!aulas.length) { $('#tela').innerHTML = `<section class="ola"><h1>Turma ${esc(turma)}</h1><p class="sub">Sem aulas.</p></section>`; return; }
+  if (!aulas.length) { $('#tela').innerHTML = `<section class="ola"><h1>Turma <em>${esc(turma)}</em></h1><p class="sub">Sem aulas.</p></section>`; return; }
   const id = aulaEscolhida[turma] && aulas.some((a) => a.aulaId === aulaEscolhida[turma]) ? aulaEscolhida[turma] : aulas[0].aulaId;
   const aula = aulas.find((a) => a.aulaId === id);
   const presentes = aula.alunos.filter((x) => x.aprovado).length;
   $('#tela').innerHTML = `
-    <section class="ola" style="padding-top:150px">
-      <h1>Turma ${esc(turma)}</h1>
+    <section class="ola">
+      <h1>Turma <em>${esc(turma)}</em></h1>
       <p class="sub">${aula.emAndamento ? '<span class="ponto verde" style="display:inline-block;vertical-align:middle;margin-right:6px"></span>aula em andamento' : `aula encerrada · ${presentes} de ${aula.alunos.length} com presença`}
         · início ${horaMs(aula.inicioMs)}</p>
     </section>
     <div class="chips">${aulas.map((a) => `<button class="chip ${a.aulaId === id ? 'ativo' : ''}" data-aula="${esc(a.aulaId)}">${horaMs(a.inicioMs)}${a.emAndamento ? ' · ao vivo' : ''}</button>`).join('')}</div>
+    ${blocoIntervalo(pausa)}
     <div class="barra-acoes">
       <a class="botao principal" href="/api/turmas/${esc(turma)}/relatorio.csv">Exportar lista (CSV)</a>
       <button class="botao" onclick="window.print()">Imprimir / salvar em PDF</button>
@@ -252,6 +348,35 @@ async function telaTurma(turma) {
   document.querySelectorAll('[data-aula]').forEach((b) => b.onclick = () => { aulaEscolhida[turma] = b.dataset.aula; telaTurma(turma); });
   document.querySelectorAll('[data-cmd]').forEach((b) => b.onclick = () => comando(b.dataset.aluno, b.dataset.cmd, b));
   document.querySelectorAll('[data-apagar]').forEach((b) => b.onclick = () => apagar(b.dataset.apagar, turma));
+  document.querySelectorAll('[data-pausa]').forEach((b) => b.onclick = () => intervalo(turma, b.dataset.pausa, b));
+}
+
+// Intervalo do professor: entra sozinho pela agenda (20:20 na noite comprimida) e o
+// botão adianta, estende ou dá uma pausa fora da agenda.
+const hora = (ms) => new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+function blocoIntervalo(p) {
+  if (!p || !p.aulaAberta) return '';
+  const agenda = p.agenda && p.agenda[0];
+  const texto = p.emPausa
+    ? `<b>Intervalo em andamento</b> desde ${hora(p.pausaDesdeMs)}${p.pausaAteMs ? `, até ${hora(p.pausaAteMs)}` : ', até você retomar'}.
+       Ninguém acumula presença nem gasta tolerância. Na volta, quem estiver fora tem ${Math.round(p.margemVoltaS)} s de margem.`
+    : agenda && !p.manual && agenda[0] > Date.now()
+      ? `Intervalo da agenda às ${hora(agenda[0])} (até ${hora(agenda[1])}). Pode adiantar pelo botão.`
+      : 'Sem intervalo agora. O botão abre um intervalo até você retomar a aula.';
+  return `<div class="cartao" style="margin:18px 0 0;display:flex;gap:16px;align-items:center;flex-wrap:wrap">
+    <span class="ponto ${p.emPausa ? 'azul' : 'verde'}"></span>
+    <p style="margin:0;flex:1;min-width:240px">${texto}</p>
+    <button class="botao ${p.emPausa ? 'principal' : 'pequeno'}" data-pausa="${p.emPausa ? 'retomar' : 'iniciar'}">
+      ${p.emPausa ? 'Retomar aula' : 'Iniciar intervalo'}</button></div>`;
+}
+async function intervalo(turma, acao, botao) {
+  botao.disabled = true;
+  try {
+    await api(`/api/turmas/${turma}/pausa`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                             body: JSON.stringify({ acao }) });
+    aviso(acao === 'iniciar' ? 'Intervalo iniciado: a turma está congelada.' : 'Aula retomada.');
+    telaTurma(turma);
+  } catch (e) { aviso(e.message); botao.disabled = false; }
 }
 
 function cartaoAluno(x, aoVivo) {
@@ -311,7 +436,7 @@ async function apagar(aluno, turma) {
 async function telaAluno(aluno) {
   const h = await api(`/api/alunos/${aluno}/historico`);
   $('#tela').innerHTML = `
-    <section class="ola" style="padding-top:150px"><h1>Histórico</h1><p class="sub"><code>${esc(aluno)}</code></p></section>
+    <section class="ola"><h1><em>Histórico</em></h1><p class="sub"><code>${esc(aluno)}</code></p></section>
     ${h.length === 0 ? '<p class="vazio">Nenhuma aula registrada para este aluno.</p>' : `
     <div class="cartao tabela"><table>
       <tr><th>Turma</th><th>Aula</th><th>Início</th><th>Situação</th><th>%</th><th>Resultado</th></tr>
@@ -326,7 +451,7 @@ async function telaSeguranca() {
   const [seg, banco] = await Promise.all([api('/api/seguranca'), api('/api/banco').catch(() => [])]);
   const desde = Object.entries(seg.recusasDesdeQueLigou);
   $('#tela').innerHTML = `
-    <section class="ola" style="padding-top:150px"><h1>Segurança</h1>
+    <section class="ola"><h1><em>Segurança</em></h1>
       <p class="sub">${desde.length ? desde.map(([m, n]) => `${n}× ${esc(m)}`).join(' · ') + ' desde que o servidor ligou' : 'Nenhuma mensagem recusada desde que o servidor ligou.'}</p></section>
     <h2>Mensagens recusadas</h2>
     <div class="cartao tabela">${seg.recusas.length ? `<table><tr><th>Quando</th><th>Motivo</th><th>Detalhe</th></tr>
@@ -338,24 +463,322 @@ async function telaSeguranca() {
         <td>${esc(c.de)}</td><td>${c.resultado ? esc(c.resultado) : '<span class="apoio">sem confirmação</span>'}</td></tr>`).join('')}</table>`
       : '<p class="vazio">Nenhum comando ainda.</p>'}</div>
     <h2>Banco temporal</h2>
-    <div class="grade">${banco.map((b) => `<div class="cartao">${icone('banco')}<div class="nome" style="margin-top:14px">${esc(b.tabela)}</div>
-      <div class="apoio">${esc(b.pedacos)} pedaço(s) · ${esc(b.tamanho)}</div></div>`).join('')}</div>`;
+    <div class="grade">${banco.map((b) => `<div class="cartao"><span class="bola" style="display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:var(--painel)">${icone('banco')}</span><div class="nome" style="margin-top:14px">${esc(b.tabela)}</div>
+      <div class="apoio">${esc(plural(b.pedacos, 'pedaço', 'pedaços'))} · ${esc(b.tamanho)}</div></div>`).join('')}</div>`;
+}
+
+// ------------------------------------------------------------ conta
+async function telaConta() {
+  eu = null; await quemSou();
+  const tema = localStorage.getItem('presenca.tema') || 'claro';
+  const turmas = eu.turmas;
+  $('#tela').innerHTML = `
+    <section class="ola"><h1>Sua <em>conta</em></h1>
+      <p class="sub">${eu.admin ? 'Administrador (credencial do servidor): vê todas as turmas.' : 'A mesma conta entra no painel e na área do professor do aplicativo.'}</p></section>
+    <div class="conta-grade">
+      <div class="cartao">
+        <div class="cabeca"><span class="bola">${icone('pessoa')}</span>
+          <div><div class="nome">${esc(eu.nome)}</div><div class="apoio">${esc(eu.email)}</div></div></div>
+      </div>
+      <div class="cartao">
+        <div class="nome">Minhas turmas</div>
+        ${turmas === null ? '<p class="apoio" style="margin:0">Todas (administrador).</p>' : `
+          <div class="chips">${turmas.length ? turmas.map((c) => `<span class="chip-turma">${esc(c)}
+            <button title="Tirar ${esc(c)} da conta" aria-label="Tirar ${esc(c)} da conta" data-tirar="${esc(c)}">×</button></span>`).join('')
+            : '<span class="apoio">Nenhuma ainda.</span>'}</div>
+          <form id="form-turma" class="linha-campo">
+            <label for="codigo">Adicionar pelo código (6 letras e números)</label>
+            <input id="codigo" name="turma" maxlength="6" autocapitalize="characters" placeholder="K7QM2P" required>
+          </form>
+          <button class="botao-tinta" form="form-turma">Adicionar turma</button>
+          <p class="erro-campo" id="erro-turma" role="alert"></p>`}
+      </div>
+      <div class="cartao">
+        <div class="nome">Aparência</div>
+        <div class="opcoes" role="group" aria-label="Tema">
+          ${[['claro', 'Claro'], ['escuro', 'Escuro'], ['sistema', 'Sistema']].map(([v, n]) =>
+            `<button data-tema="${v}" aria-pressed="${tema === v}">${n}</button>`).join('')}
+        </div>
+      </div>
+      ${eu.admin ? '' : `<div class="cartao">
+        <div class="nome">Trocar senha</div>
+        <form id="form-senha" style="display:grid;gap:12px">
+          <div class="linha-campo"><label for="atual">Senha atual</label><input id="atual" name="atual" type="password" autocomplete="current-password" required></div>
+          <div class="linha-campo"><label for="nova">Nova senha (mínimo 8)</label><input id="nova" name="nova" type="password" autocomplete="new-password" minlength="8" required></div>
+          <button class="botao-tinta">Salvar senha</button>
+        </form>
+        <p class="erro-campo" id="erro-senha" role="alert"></p>
+      </div>`}
+    </div>`;
+  const enviarForm = async (form, url, erro, ok) => {
+    try {
+      await api(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(new FormData(form)) });
+      ok();
+    } catch (e) { $(erro).textContent = e.message; }
+  };
+  $('#form-turma')?.addEventListener('submit', (ev) => { ev.preventDefault();
+    enviarForm(ev.target, '/api/conta/turmas', '#erro-turma', () => { aviso('Turma adicionada.'); telaConta(); }); });
+  $('#form-senha')?.addEventListener('submit', (ev) => { ev.preventDefault();
+    enviarForm(ev.target, '/api/conta/senha', '#erro-senha', () => { ev.target.reset(); aviso('Senha trocada.'); }); });
+  document.querySelectorAll('[data-tirar]').forEach((b) => b.addEventListener('click', async () => {
+    try { await api(`/api/conta/turmas/${b.dataset.tirar}`, { method: 'DELETE' }); aviso('Turma tirada da conta.'); telaConta(); }
+    catch (e) { aviso(e.message); }
+  }));
+  document.querySelectorAll('.opcoes [data-tema]').forEach((b) => b.addEventListener('click', () => {
+    aplicarTema(b.dataset.tema);
+    document.querySelectorAll('.opcoes [data-tema]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+}
+
+// ------------------------------------------------------------ ao vivo (mapa)
+// Pede /api/ao-vivo a cada 1 s (o ritmo do heartbeat) e desenha num canvas:
+// a sala, as âncoras com as ondas do Bluetooth, o círculo de 1 m em que o
+// celular conta como "na sala" e cada aluno como um ponto. O ponto desliza até
+// a posição nova (sem pular) e deixa um rastro curto do caminho.
+const vivo = { timer: null, quadro: null, dados: null, pontos: {}, destaque: null, cores: null, mundo: null };
+const MOVIMENTO_REDUZIDO = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const RASTRO = 40;                    // posições guardadas por aluno (~40 s)
+
+function pararAoVivo() {
+  clearInterval(vivo.timer); cancelAnimationFrame(vivo.quadro);
+  vivo.timer = vivo.quadro = null; vivo.dados = null; vivo.mundo = null;
+}
+
+function coresDoTema() {
+  const c = getComputedStyle(document.documentElement);
+  const v = (n) => c.getPropertyValue(n).trim();
+  return { fundo: v('--painel'), linha: v('--linha'), texto: v('--texto'), apoio: v('--apoio'), acao: v('--acao'),
+           acaoSuave: v('--acao-suave'), cartao: v('--cartao'), verde: v('--verde'), laranja: v('--laranja'),
+           coral: v('--coral'), azul: v('--azul'), roxo: v('--roxo') };
+}
+
+function corDoAluno(a, cor) {
+  if (a.silencioso) return cor.apoio;
+  return { PRESENTE: cor.verde, AUSENCIA_TOLERADA: cor.laranja, FORA: cor.coral, PAUSA_PROGRAMADA: cor.roxo }[a.estado] || cor.azul;
+}
+
+const ROTULO_ESTADO = { PRESENTE: 'na sala', AUSENCIA_TOLERADA: 'tolerância', FORA: 'fora', PAUSA_PROGRAMADA: 'intervalo' };
+const METODO = { 'trilateracao': 'trilateração (3 âncoras)', 'duas-ancoras': 'entre 2 âncoras',
+                 'uma-ancora': 'distância de 1 âncora', 'sem-sinal': 'sem sinal' };
+const nomeCurto = (a) => (a.nome || a.aluno).split(' ')[0];
+
+// Caixa do mundo (m): sala + âncoras + folga; fixa enquanto a tela está aberta,
+// para o mapa não ficar mudando de escala.
+function caixaDoMundo(d) {
+  const xs = [...d.sala.poligono.map((p) => p[0]), ...d.ancoras.map((a) => a.x)];
+  const ys = [...d.sala.poligono.map((p) => p[1]), ...d.ancoras.map((a) => a.y)];
+  const folga = 1.8;
+  return { x0: Math.min(...xs) - folga, x1: Math.max(...xs) + folga, y0: Math.min(...ys) - folga, y1: Math.max(...ys) + folga };
+}
+
+async function telaAoVivo() {
+  await quemSou();
+  $('#tela').innerHTML = `
+    <section class="ola">
+      <h1>Mapa <em>ao vivo</em></h1>
+      <p class="sub" id="vivo-sub">Carregando…</p>
+    </section>
+    <div class="mapa-grade">
+      <div class="cartao mapa-cartao">
+        <canvas id="mapa" role="img" aria-label="Mapa da sala com as âncoras e os celulares"></canvas>
+        <div class="legenda">
+          <span><i class="onda"></i>onda Bluetooth da âncora</span>
+          <span><i class="area"></i>até <span id="vivo-raio">1</span> m da âncora = na sala</span>
+          <span><span class="ponto verde"></span>na sala</span>
+          <span><span class="ponto laranja"></span>tolerância</span>
+          <span><span class="ponto coral"></span>fora</span>
+          <span><span class="ponto roxo"></span>intervalo</span>
+          <span><span class="ponto azul"></span>sem aula aberta</span>
+        </div>
+      </div>
+      <div class="lista-vivo" id="vivo-lista"></div>
+    </div>`;
+  const canvas = $('#mapa');
+  vivo.cores = coresDoTema();
+  const buscar = async () => {
+    if (document.hidden) return;
+    try { receber(await api('/api/ao-vivo')); }
+    catch (e) { if (e.message !== 'sem login') $('#vivo-sub').textContent = `Sem resposta do servidor (${e.message}).`; }
+  };
+  await buscar();
+  vivo.timer = setInterval(buscar, 1000);
+  const quadro = (t) => { desenhar(canvas, t); vivo.quadro = requestAnimationFrame(quadro); };
+  vivo.quadro = requestAnimationFrame(quadro);
+}
+
+function receber(d) {
+  vivo.dados = d;
+  vivo.cores = coresDoTema();                 // o tema pode ter mudado
+  if (!vivo.mundo) vivo.mundo = caixaDoMundo(d);
+  const vistos = new Set();
+  for (const a of d.alunos) {
+    vistos.add(a.aluno);
+    const p = vivo.pontos[a.aluno] || (vivo.pontos[a.aluno] = { x: null, y: null, rastro: [] });
+    p.alvo = a.pos;
+    if (a.pos && p.x === null) { p.x = a.pos[0]; p.y = a.pos[1]; }
+    if (a.pos) { p.rastro.push(a.pos); if (p.rastro.length > RASTRO) p.rastro.shift(); }
+  }
+  for (const k of Object.keys(vivo.pontos)) if (!vistos.has(k)) delete vivo.pontos[k];
+
+  const n = d.alunos.length;
+  const mudas = d.ancoras.filter((a) => a.muda).map((a) => a.id);
+  $('#vivo-sub').textContent = `${n ? `${plural(n, 'celular falando', 'celulares falando')}` : 'Nenhum celular falando agora'} · heartbeat a cada ${d.intervaloHeartbeatS} s`
+    + (mudas.length ? ` · âncora muda: ${mudas.join(', ')}` : '') + ' · posição estimada pelo sinal, só para ver (quem decide a presença é o servidor).';
+  $('#vivo-raio').textContent = String(d.sala.raioDentroM).replace('.', ',');
+  listaAoVivo(d);
+}
+
+function listaAoVivo(d) {
+  const forca = (r) => Math.max(0, Math.min(100, (r + 100) / 60 * 100));   // −100 → 0 %, −40 → 100 %
+  $('#vivo-lista').innerHTML = d.alunos.length ? d.alunos.map((a) => {
+    const cor = a.silencioso ? '' : ({ PRESENTE: 'verde', AUSENCIA_TOLERADA: 'laranja', FORA: 'coral', PAUSA_PROGRAMADA: 'roxo' }[a.estado] || 'azul');
+    const estado = a.silencioso ? `silêncio há ${Math.round(a.haS)} s` : (ROTULO_ESTADO[a.estado] || 'sem aula aberta');
+    const sinais = d.ancoras.map((an) => {
+      const r = a.rssi[an.id];
+      return `<div class="sinal"><span>${esc(an.id)}</span><span class="barra"><i style="width:${r == null ? 0 : forca(r)}%"></i></span>
+        <b>${r == null ? 'não ouvida' : `${Math.round(r)} dBm · ${String(a.distancias[an.id]).replace('.', ',')} m`}</b></div>`;
+    }).join('');
+    return `<div class="vivo${vivo.destaque === a.aluno ? ' destaque' : ''}" data-aluno="${esc(a.aluno)}">
+      <div class="topo"><span class="ponto ${cor}" style="${cor ? '' : 'background:var(--apoio)'}"></span>
+        <span class="nome">${esc(a.nome || a.aluno)}</span><span class="apoio">${esc(estado)}</span></div>
+      <div class="sinais">${sinais}</div>
+      <div class="apoio">${a.turma ? `turma ${esc(a.turma)} · ` : ''}${esc(METODO[a.metodo])}${a.percentual != null ? ` · ${Math.round(a.percentual)}% da aula` : ''}</div>
+    </div>`;
+  }).join('') : '<p class="vazio">Quando um aluno abrir a aula no app, ele aparece aqui.</p>';
+  document.querySelectorAll('.vivo[data-aluno]').forEach((el) => {
+    el.addEventListener('mouseenter', () => { vivo.destaque = el.dataset.aluno; el.classList.add('destaque'); });
+    el.addEventListener('mouseleave', () => { vivo.destaque = null; el.classList.remove('destaque'); });
+  });
+}
+
+function desenhar(canvas, t) {
+  const d = vivo.dados, m = vivo.mundo, cor = vivo.cores;
+  if (!d || !m || !canvas.isConnected) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+  const g = canvas.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+
+  // metros -> pixels, mantendo a proporção (y cresce para cima, como no plano)
+  const esc_ = Math.min(W / (m.x1 - m.x0), H / (m.y1 - m.y0));
+  const ox = (W - (m.x1 - m.x0) * esc_) / 2, oy = (H - (m.y1 - m.y0) * esc_) / 2;
+  const px = (x) => ox + (x - m.x0) * esc_;
+  const py = (y) => H - oy - (y - m.y0) * esc_;
+  const limitar = (x, y) => [Math.max(m.x0 + .15, Math.min(m.x1 - .15, x)), Math.max(m.y0 + .15, Math.min(m.y1 - .15, y))];
+
+  // grade de 1 m
+  g.strokeStyle = cor.linha; g.lineWidth = 1; g.globalAlpha = .55;
+  for (let x = Math.ceil(m.x0); x <= m.x1; x++) { g.beginPath(); g.moveTo(px(x), py(m.y0)); g.lineTo(px(x), py(m.y1)); g.stroke(); }
+  for (let y = Math.ceil(m.y0); y <= m.y1; y++) { g.beginPath(); g.moveTo(px(m.x0), py(y)); g.lineTo(px(m.x1), py(y)); g.stroke(); }
+  g.globalAlpha = 1;
+
+  // polígono da sala
+  g.beginPath();
+  d.sala.poligono.forEach(([x, y], i) => (i ? g.lineTo(px(x), py(y)) : g.moveTo(px(x), py(y))));
+  g.closePath();
+  g.fillStyle = cor.cartao; g.globalAlpha = .7; g.fill(); g.globalAlpha = 1;
+  g.setLineDash([6, 5]); g.strokeStyle = cor.apoio; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]);
+  const [lx, ly] = d.sala.poligono.reduce(([a, b], [x, y]) => [Math.min(a, x), Math.max(b, y)], [Infinity, -Infinity]);
+  g.fillStyle = cor.apoio; g.font = '500 12px Inter, sans-serif'; g.textAlign = 'left'; g.textBaseline = 'top';
+  g.fillText(d.sala.id || 'sala', px(lx) + 8, py(ly) + 8);
+
+  // Rótulos ficam para o fim, com contorno na cor do cartão: nenhum ponto cobre um nome.
+  const rotulos = [];
+  const rotular = (txt, x, y, base, peso) => rotulos.push({ txt, x, y, base, peso });
+
+  // âncoras: área de 1 m (com menos de 3 âncoras, é ela que define "na sala") e ondas
+  const raio = d.sala.raioDentroM * esc_;
+  const PERIODO = 1600, ALCANCE_M = 3.2;
+  for (const a of d.ancoras) {
+    const x = px(a.x), y = py(a.y);
+    g.beginPath(); g.arc(x, y, raio, 0, 2 * Math.PI);
+    g.fillStyle = cor.acaoSuave; g.globalAlpha = a.muda ? .35 : .8; g.fill(); g.globalAlpha = 1;
+    g.setLineDash([4, 4]); g.strokeStyle = a.muda ? cor.apoio : cor.acao; g.lineWidth = 1; g.stroke(); g.setLineDash([]);
+    if (!a.muda) {
+      const ondas = MOVIMENTO_REDUZIDO ? [0.35, 0.7] : [0, 1, 2].map((k) => ((t / PERIODO) + k / 3) % 1);
+      for (const f of ondas) {
+        g.beginPath(); g.arc(x, y, 10 + f * ALCANCE_M * esc_, 0, 2 * Math.PI);
+        g.strokeStyle = cor.acao; g.lineWidth = 2; g.globalAlpha = (1 - f) * .55; g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+    // a âncora: quadrado arredondado com a "antena"
+    g.fillStyle = a.muda ? cor.apoio : cor.acao;
+    g.beginPath(); g.roundRect(x - 11, y - 11, 22, 22, 6); g.fill();
+    g.strokeStyle = cor.cartao; g.lineWidth = 2;
+    g.beginPath(); g.arc(x, y + 3, 3.5, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
+    g.beginPath(); g.arc(x, y + 3, 7, Math.PI * 1.2, Math.PI * 1.8); g.stroke();
+    rotular(a.id + (a.muda ? ' (muda)' : ''), x, y + 16, 'top', 500);
+  }
+
+  // alunos: o ponto anda um pouco por quadro até a posição nova
+  const suave = MOVIMENTO_REDUZIDO ? 1 : 0.08;
+  for (const a of d.alunos) {
+    const p = vivo.pontos[a.aluno];
+    if (!p || !p.alvo || p.x === null) continue;
+    p.x += (p.alvo[0] - p.x) * suave; p.y += (p.alvo[1] - p.y) * suave;
+    const c = corDoAluno(a, cor);
+    // rastro
+    if (p.rastro.length > 1) {
+      g.strokeStyle = c; g.lineWidth = 2; g.lineCap = 'round'; g.lineJoin = 'round';
+      for (let i = 1; i < p.rastro.length; i++) {
+        const [x0, y0] = limitar(...p.rastro[i - 1]), [x1, y1] = limitar(...p.rastro[i]);
+        g.globalAlpha = (i / p.rastro.length) * .35;
+        g.beginPath(); g.moveTo(px(x0), py(y0)); g.lineTo(px(x1), py(y1)); g.stroke();
+      }
+      g.globalAlpha = 1;
+    }
+    const [lx2, ly2] = limitar(p.x, p.y);
+    const x = px(lx2), y = py(ly2);
+    const destaque = vivo.destaque === a.aluno;
+    g.beginPath(); g.arc(x, y, destaque ? 18 : 13, 0, 2 * Math.PI);
+    g.fillStyle = c; g.globalAlpha = .18; g.fill(); g.globalAlpha = 1;
+    g.beginPath(); g.arc(x, y, 7, 0, 2 * Math.PI);
+    g.fillStyle = a.silencioso ? cor.cartao : c; g.fill();
+    g.strokeStyle = a.silencioso ? cor.apoio : cor.cartao; g.lineWidth = 2; g.stroke();
+    rotular(nomeCurto(a), x, y - 12, 'bottom', destaque ? 600 : 500);
+  }
+
+  g.textAlign = 'center'; g.lineJoin = 'round';
+  for (const r of rotulos) {
+    g.font = `${r.peso} 12.5px Inter, sans-serif`; g.textBaseline = r.base;
+    g.strokeStyle = cor.cartao; g.lineWidth = 4; g.strokeText(r.txt, r.x, r.y);
+    g.fillStyle = cor.texto; g.fillText(r.txt, r.x, r.y);
+  }
+
+  // escala
+  const x0 = 16, y0 = H - 18;
+  g.strokeStyle = cor.texto; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(x0, y0 - 4); g.lineTo(x0, y0); g.lineTo(x0 + esc_, y0); g.lineTo(x0 + esc_, y0 - 4); g.stroke();
+  g.fillStyle = cor.texto; g.font = '500 11.5px Inter, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+  g.fillText('1 m', x0 + esc_ / 2, y0 - 4);
 }
 
 // ------------------------------------------------------------ rotas
 async function rotear() {
   clearInterval(atualizar);
+  pararAoVivo();
   const h = location.hash || '#/';
-  $('#nav-geral').classList.toggle('ativo', !h.startsWith('#/seguranca'));
+  $('#nav-geral').classList.toggle('ativo', !h.startsWith('#/seguranca') && !h.startsWith('#/conta') && !h.startsWith('#/ao-vivo'));
+  $('#nav-vivo').classList.toggle('ativo', h.startsWith('#/ao-vivo'));
   $('#nav-seg').classList.toggle('ativo', h.startsWith('#/seguranca'));
+  $('#nav-conta').classList.toggle('ativo', h.startsWith('#/conta'));
   let m, f;
   if ((m = h.match(/^#\/turma\/([A-Z0-9]{6})$/))) f = () => telaTurma(m[1]);
   else if ((m = h.match(/^#\/aluno\/(tok-[0-9a-f]{8})$/))) f = () => telaAluno(m[1]);
   else if (h === '#/seguranca') f = telaSeguranca;
+  else if (h === '#/conta') f = telaConta;
+  else if (h === '#/ao-vivo') f = telaAoVivo;
   else f = telaGeral;
-  try { await f(); } catch (e) { if (e.message !== 'sem login') $('#tela').innerHTML = `<p class="vazio" style="padding-top:200px">${esc(e.message)}</p>`; }
+  try { await f(); } catch (e) { if (e.message !== 'sem login') $('#tela').innerHTML = `<p class="vazio" style="padding-top:80px">${esc(e.message)}</p>`; }
   window.scrollTo({ top: 0 });
-  // Atualiza sozinho a cada 5 s (sem mexer na rolagem)
+  // Atualiza sozinho a cada 5 s (sem mexer na rolagem); a Conta tem formulários, não atualiza
+  if (f === telaConta || f === telaAoVivo) return;    // o mapa tem o próprio relógio (1 s)
   atualizar = setInterval(() => { if (!document.hidden && !document.querySelector('[disabled][data-cmd]:focus')) f().catch(() => {}); }, 5000);
 }
 addEventListener('hashchange', rotear);

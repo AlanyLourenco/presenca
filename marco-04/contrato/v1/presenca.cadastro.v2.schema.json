@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.cadastro.v2.schema.json",
+  "title": "presenca.cadastro.v2",
+  "description": "Identificação do estudante na turma (entrega final), RETIDA em .../cadastro/<aluno> e assinada pela chave do aparelho. Igual ao v1, mas nome, matrícula e e-mail vão SELADOS para a chave do servidor (campo 'pessoal'): o broker é compartilhado e a senha do papel app vai no APK, então dado pessoal não trafega em texto claro (LGPD). Aberto, 'pessoal' é {nome (1–80), matricula (até 20), email? (até 254)}. O servidor ainda aceita o v1 de APKs antigos e apaga do broker a cópia em texto claro.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "turma",
+    "pessoal",
+    "emMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.cadastro.v2"
+    },
+    "aluno": {
+      "type": "string",
+      "pattern": "^tok-[0-9a-f]{8}$"
+    },
+    "deviceId": {
+      "type": "string"
+    },
+    "turma": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{6}$"
+    },
+    "pessoal": {
+      "type": "object",
+      "required": [
+        "efemera",
+        "cifra",
+        "etiqueta"
+      ],
+      "additionalProperties": false,
+      "description": "Selo (servidor/seguranca.py selar · app/src/lib/selo.ts): X25519 efêmero contra a chave Ed25519 do destino convertida; cifra = dados XOR HMAC-SHA256(k, 'cifra'||i); etiqueta = HMAC-SHA256(k, 'etiqueta'||efemera||cifra), com k = SHA-256('presenca-selo-v1'||segredo||efemera). Só o dono da chave privada abre; qualquer alteração é recusada.",
+      "properties": {
+        "efemera": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "cifra": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{2}){1,262144}$"
+        },
+        "etiqueta": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "emMs": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.conta.criar.v1.schema.json",
+  "title": "presenca.conta.criar.v1",
+  "description": "App -> servidor (conta/criar): criar uma conta de professor pelo app. Assinado com a chave do aparelho. A senha nunca sai do celular: vai só o resumo scrypt(senha, sal), CIFRADO para a chave do servidor (app/src/lib/cifra-conta.ts; servidor/seguranca.py abrir_resumo). A resposta é presenca.conta.resultado.v1 em conta/resposta/<pedidoId>.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "pedidoId",
+    "nome",
+    "email",
+    "sal",
+    "efemera",
+    "cifra",
+    "etiqueta",
+    "emMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.conta.criar.v1"
+    },
+    "aluno": {
+      "type": "string",
+      "pattern": "^tok-[0-9a-f]{8}$"
+    },
+    "pedidoId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16,32}$"
+    },
+    "nome": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 80
+    },
+    "email": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 254
+    },
+    "sal": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "efemera": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Coordenada u (X25519) da chave efêmera do app."
+    },
+    "cifra": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "etiqueta": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "emMs": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

@@ -6,8 +6,8 @@ import { TAMANHO_CODIGO } from '@/lib/config';
 import { salvarTurma } from '@/lib/db';
 import { buscarTurma } from '@/lib/rede-turma';
 import { normalizarCodigo } from '@/lib/turma';
-import { Botao, Campo, Cartao, Tela, Texto } from '@/ui/componentes';
-import { useCores } from '@/ui/tema';
+import { Botao, Campo, Cartao, Hero, Tela, Texto } from '@/ui/componentes';
+import { espaco, useCores } from '@/ui/tema';
 
 export default function Entrar() {
   const db = useSQLiteContext();
@@ -41,8 +41,10 @@ export default function Entrar() {
   useEffect(() => { if (params.codigo) entrar(params.codigo); }, [params.codigo]);
 
   return (
-    <Tela>
-      <Cartao>
+    <Tela barra topo>
+      <Hero antes={'Entre na '} destaque="sua turma"
+            apoio={<Texto suave>Uma vez por semestre. Depois, o app sabe sozinho quando é hora de aula.</Texto>} />
+      <Cartao vidro estilo={{ gap: espaco.l, paddingVertical: espaco.xl }}>
         <Campo
           rotulo="Código da turma"
           value={texto}
@@ -53,18 +55,12 @@ export default function Entrar() {
           maxLength={TAMANHO_CODIGO + 2}
           returnKeyType="go"
           onSubmitEditing={() => entrar()}
-          style={{ fontSize: 24, letterSpacing: 6, fontWeight: '700', textAlign: 'center' }}
+          style={{ fontSize: 28, letterSpacing: 8, fontWeight: '500' }}
         />
-        {erro !== '' && <Text style={{ color: c.fora, fontSize: 14, lineHeight: 20 }}>{erro}</Text>}
+        {erro !== '' && <Text accessibilityLiveRegion="polite" style={{ color: c.fora, fontSize: 14, lineHeight: 20 }}>{erro}</Text>}
         <Botao titulo={buscando ? 'Procurando a turma…' : 'Entrar'} onPress={() => entrar()} carregando={buscando} />
+        <Botao titulo="Ler o QR da turma" tipo="secundario" icone="qr" onPress={() => router.push('/ler-qr')} />
       </Cartao>
-
-      <Texto suave>ou</Texto>
-      <Botao titulo="Ler o QR da turma" tipo="secundario" onPress={() => router.push('/ler-qr')} />
-
-      <Texto suave tamanho={13}>
-        Você faz isso uma vez por semestre. Depois, o app sabe sozinho quando é hora de aula.
-      </Texto>
     </Tela>
   );
 }

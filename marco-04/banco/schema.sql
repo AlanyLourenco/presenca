@@ -145,3 +145,36 @@ SELECT add_compression_policy('sensores', interval '7 days', if_not_exists => TR
 SELECT add_retention_policy('eventos',  interval '180 days', if_not_exists => TRUE);
 SELECT add_retention_policy('sensores', interval '180 days', if_not_exists => TRUE);
 SELECT add_retention_policy('recusas',  interval '180 days', if_not_exists => TRUE);
+
+-- ---------------------------------------------------------------- contas (entrega final)
+-- E-mail do aluno: opcional, informado no perfil do app; dado pessoal como o nome.
+ALTER TABLE identificacao ADD COLUMN IF NOT EXISTS email text;
+
+-- Contas de professor (servidor/contas.py). A senha NUNCA é guardada: só
+-- scrypt(senha, sal) com sal aleatório de 16 bytes.
+CREATE TABLE IF NOT EXISTS professores (
+    email      text PRIMARY KEY,                 -- sempre minúsculo
+    nome       text NOT NULL,
+    sal        text NOT NULL,                    -- hex
+    hash       text NOT NULL,                    -- scrypt(senha, sal) em hex
+    criado_em  timestamptz NOT NULL DEFAULT now()
+);
+
+-- Quais turmas cada professor vê no painel (vinculadas pelo código).
+CREATE TABLE IF NOT EXISTS professor_turmas (
+    email  text NOT NULL REFERENCES professores(email) ON DELETE CASCADE,
+    turma  text NOT NULL,
+    PRIMARY KEY (email, turma)
+);
+
+-- Aparelho em que um professor entrou pelo app (login por desafio, contas.py). Serve para
+-- (1) o botão de intervalo do app continuar valendo depois de reiniciar o servidor e
+-- (2) selar o relatório da turma para a chave DESSE celular (seguranca.selar). Vale por
+-- 12 h (servidor.SESSAO_APP_H). Sem chave estrangeira: o administrador (segredos.json)
+-- não está na tabela professores.
+CREATE TABLE IF NOT EXISTS professor_aparelhos (
+    aluno          text PRIMARY KEY,             -- pseudônimo do aparelho (a chave que assina)
+    email          text NOT NULL,
+    chave_publica  text NOT NULL,                -- Ed25519 do aparelho, hex
+    entrou_em      timestamptz NOT NULL DEFAULT now()
+);

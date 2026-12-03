@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.apagar.v1.schema.json",
+  "title": "presenca.apagar.v1",
+  "description": "App -> servidor (lgpd/<aluno>): o PRÓPRIO estudante pede a eliminação dos seus dados (LGPD art. 18, VI). Assinado com a chave do aparelho: só o dono do pseudônimo pode pedir.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "emMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.apagar.v1"
+    },
+    "aluno": {
+      "type": "string",
+      "pattern": "^tok-[0-9a-f]{8}$"
+    },
+    "emMs": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

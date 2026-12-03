@@ -18,12 +18,19 @@ Duas implementacoes com a mesma interface:
 """
 
 import json
+import os
 import threading
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
 try:
+    # No Windows, o Controle Inteligente de Aplicativos pode bloquear a DLL do
+    # psycopg[binary]. Com a libpq do PostgreSQL portatil (banco/banco.ps1) no PATH,
+    # o psycopg cai sozinho na implementacao em Python puro e segue funcionando.
+    _LIBPQ = os.environ.get("PRESENCA_LIBPQ", os.path.join("C:" + os.sep, "presenca-pg", "pgsql", "bin"))
+    if os.name == "nt" and os.path.isdir(_LIBPQ) and _LIBPQ not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = _LIBPQ + os.pathsep + os.environ.get("PATH", "")
     import psycopg
     from psycopg.rows import dict_row
     from psycopg.types.json import Jsonb
@@ -31,7 +38,7 @@ except ImportError:          # sem psycopg: so o BancoMemoria funciona
     psycopg = None
 
 DSN_PADRAO = "postgresql://presenca:presenca@localhost:55432/presenca"
-MAX_FILA = 50_000            # ~70 h de um celular a cada 5 s; depois, descarta o mais antigo
+MAX_FILA = 50_000            # ~14 h de um celular a cada 1 s; depois, descarta o mais antigo
 ESPERA_RECONEXAO_S = 5
 LEITURA_LIMITE_S = 3        # leitura que passa disso = banco travado: desiste, nao prende ninguem
 
@@ -212,13 +219,13 @@ class Banco:
             "ON CONFLICT (aluno) DO UPDATE SET ultimo_visto = now()",
             (aluno, chave, device))
 
-    def identificacao(self, aluno, chave, device, turma, nome, matricula):
+    def identificacao(self, aluno, chave, device, turma, nome, matricula, email=None):
         self.aluno_visto(aluno, chave, device)
         self._gravar(
-            "INSERT INTO identificacao (aluno, turma, nome, matricula) VALUES (%s, %s, %s, %s) "
+            "INSERT INTO identificacao (aluno, turma, nome, matricula, email) VALUES (%s, %s, %s, %s, %s) "
             "ON CONFLICT (aluno, turma) DO UPDATE SET nome = EXCLUDED.nome, "
-            "matricula = EXCLUDED.matricula, informado_em = now()",
-            (aluno, turma, nome, matricula))
+            "matricula = EXCLUDED.matricula, email = EXCLUDED.email, informado_em = now()",
+            (aluno, turma, nome, matricula, email))
 
     def salvar_sessao(self, s):
         """s: dict com as colunas de `sessoes` (ver Sessao.para_banco)."""
@@ -335,8 +342,13 @@ class Banco:
         def apagar(c):
             n = {}
             with c.transaction():              # tudo ou nada
-                for tabela in ("eventos", "sensores", "comandos", "sessoes", "identificacao", "alunos"):
+                for tabela in ("eventos", "sensores", "comandos", "sessoes", "identificacao",
+                               "professor_aparelhos", "alunos"):
                     n[tabela] = c.execute(f"DELETE FROM {tabela} WHERE aluno = %s", (aluno,)).rowcount
+                # a auditoria de recusas cita o pseudonimo no topico ou no detalhe
+                padrao = "%" + aluno.replace("%", r"\%").replace("_", r"\_") + "%"
+                n["recusas"] = c.execute("DELETE FROM recusas WHERE topico LIKE %s OR detalhe LIKE %s",
+                                         (padrao, padrao)).rowcount
             return n
         return self._na_leitura(apagar, limite=10)
 
@@ -348,6 +360,64 @@ class Banco:
             "     WHERE c.hypertable_name = h.hypertable_name) AS pedacos, "
             "  pg_size_pretty(hypertable_size(format('%%I', h.hypertable_name)::regclass)) AS tamanho "
             "FROM timescaledb_information.hypertables h ORDER BY 1")
+
+    # -- contas de professor (contas.py) --------------------------------------------
+    # Poucas e raras: escrevem direto (sem a fila), porque quem cria a conta
+    # precisa saber na hora se o e-mail ja existe. None = banco fora do ar.
+    def professor(self, email):
+        """{email, nome, sal, hash}, None (nao existe) ou False (banco fora)."""
+        linhas = self._ler("SELECT email, nome, sal, hash FROM professores WHERE email = %s", (email,))
+        if linhas is None:
+            return False
+        return linhas[0] if linhas else None
+
+    def criar_professor(self, email, nome, sal, hash_):
+        return self._na_leitura(lambda c: c.execute(
+            "INSERT INTO professores (email, nome, sal, hash) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (email) DO NOTHING", (email, nome, sal, hash_)).rowcount == 1)
+
+    def trocar_senha_professor(self, email, sal, hash_):
+        return self._na_leitura(lambda c: c.execute(
+            "UPDATE professores SET sal = %s, hash = %s WHERE email = %s", (sal, hash_, email)).rowcount == 1)
+
+    def turmas_do_professor(self, email):
+        linhas = self._ler("SELECT turma FROM professor_turmas WHERE email = %s ORDER BY turma", (email,))
+        return None if linhas is None else [l["turma"] for l in linhas]
+
+    def vincular_turma(self, email, turma):
+        return self._na_leitura(lambda c: c.execute(
+            "INSERT INTO professor_turmas (email, turma) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (email, turma)) is not None)
+
+    def desvincular_turma(self, email, turma):
+        return self._na_leitura(lambda c: c.execute(
+            "DELETE FROM professor_turmas WHERE email = %s AND turma = %s", (email, turma)) is not None)
+
+    # Aparelho em que o professor entrou pelo app: sobrevive ao reinicio do servidor.
+    def lembrar_aparelho_professor(self, aluno, email, chave):
+        self._gravar(
+            "INSERT INTO professor_aparelhos (aluno, email, chave_publica) VALUES (%s, %s, %s) "
+            "ON CONFLICT (aluno) DO UPDATE SET email = EXCLUDED.email, "
+            "chave_publica = EXCLUDED.chave_publica, entrou_em = now()",
+            (aluno, email, chave))
+
+    def aparelhos_professores(self, horas):
+        """[{aluno, email, chave_publica}] dos logins das ultimas `horas` (None = banco fora)."""
+        return self._ler(
+            "SELECT aluno, email, chave_publica FROM professor_aparelhos "
+            "WHERE entrou_em > now() - make_interval(hours => %s)", (int(horas),))
+
+    def aparelho_professor(self, aluno, horas):
+        """{email, chave_publica} da conta que entrou neste aparelho nas ultimas `horas`, ou None."""
+        linhas = self._ler(
+            "SELECT email, chave_publica FROM professor_aparelhos WHERE aluno = %s "
+            "AND entrou_em > now() - make_interval(hours => %s)", (aluno, int(horas)))
+        return linhas[0] if linhas else None
+
+    def professores_da_turma(self, turma):
+        """E-mails das contas que tem a turma (None = banco fora)."""
+        linhas = self._ler("SELECT email FROM professor_turmas WHERE turma = %s", (turma,))
+        return None if linhas is None else [l["email"] for l in linhas]
 
 
 # ---------------------------------------------------------------------------
@@ -365,6 +435,8 @@ class BancoMemoria:
         self.descartados = 0
         self.alunos, self.ident, self.sessoes, self.comandos = {}, {}, {}, {}
         self.eventos, self.sensores, self.recusas = [], [], []
+        self.professores, self.prof_turmas = {}, {}
+        self.prof_aparelhos = {}                 # aluno -> (email, chave, time.time())
 
     def tentar_esvaziar(self):
         pass
@@ -372,9 +444,9 @@ class BancoMemoria:
     def aluno_visto(self, aluno, chave, device):
         self.alunos.setdefault(aluno, {"aluno": aluno, "chave_publica": chave, "device_id": device})
 
-    def identificacao(self, aluno, chave, device, turma, nome, matricula):
+    def identificacao(self, aluno, chave, device, turma, nome, matricula, email=None):
         self.aluno_visto(aluno, chave, device)
-        self.ident[(aluno, turma)] = {"nome": nome, "matricula": matricula}
+        self.ident[(aluno, turma)] = {"nome": nome, "matricula": matricula, "email": email}
 
     def salvar_sessao(self, s):
         atual = self.sessoes.setdefault(s["id"], {"aberta_em": _agora(), "encerrada_em": None})
@@ -388,7 +460,7 @@ class BancoMemoria:
         self.sensores.append(dict(s))
 
     def recusa(self, recebido_em, topico, motivo, detalhe):
-        self.recusas.append({"recebido_em": recebido_em, "motivo": motivo, "detalhe": detalhe})
+        self.recusas.append({"recebido_em": recebido_em, "topico": topico, "motivo": motivo, "detalhe": detalhe})
 
     def comando(self, c):
         self.comandos.setdefault(c["comandoId"], {**c, "resultado": None})
@@ -475,10 +547,55 @@ class BancoMemoria:
         self.sessoes = {k: v for k, v in self.sessoes.items() if v["aluno"] != aluno}
         self.ident = {k: v for k, v in self.ident.items() if k[0] != aluno}
         self.alunos.pop(aluno, None)
+        self.prof_aparelhos.pop(aluno, None)
+        n["recusas"] = sum(aluno in (r.get("topico") or "") + (r.get("detalhe") or "") for r in self.recusas)
+        self.recusas = [r for r in self.recusas
+                        if aluno not in (r.get("topico") or "") + (r.get("detalhe") or "")]
         return n
 
     def estatisticas(self):
         return [{"tabela": "eventos", "pedacos": 0, "tamanho": f"{len(self.eventos)} linhas (memória)"}]
+
+    def professor(self, email):
+        p = self.professores.get(email)
+        return dict(p) if p else None
+
+    def criar_professor(self, email, nome, sal, hash_):
+        if email in self.professores:
+            return False
+        self.professores[email] = {"email": email, "nome": nome, "sal": sal, "hash": hash_}
+        return True
+
+    def trocar_senha_professor(self, email, sal, hash_):
+        if email not in self.professores:
+            return False
+        self.professores[email].update(sal=sal, hash=hash_)
+        return True
+
+    def turmas_do_professor(self, email):
+        return sorted(self.prof_turmas.get(email, set()))
+
+    def vincular_turma(self, email, turma):
+        self.prof_turmas.setdefault(email, set()).add(turma)
+        return True
+
+    def desvincular_turma(self, email, turma):
+        self.prof_turmas.get(email, set()).discard(turma)
+        return True
+
+    def lembrar_aparelho_professor(self, aluno, email, chave):
+        self.prof_aparelhos[aluno] = (email, chave, time.time())
+
+    def aparelhos_professores(self, horas):
+        return [{"aluno": a, "email": e, "chave_publica": c}
+                for a, (e, c, em) in self.prof_aparelhos.items() if time.time() - em < horas * 3600]
+
+    def aparelho_professor(self, aluno, horas):
+        email, chave, em = self.prof_aparelhos.get(aluno, (None, None, 0))
+        return {"email": email, "chave_publica": chave} if email and time.time() - em < horas * 3600 else None
+
+    def professores_da_turma(self, turma):
+        return sorted(e for e, ts in self.prof_turmas.items() if turma in ts)
 
 
 def abrir_banco(cfg, avisar=print, forcar_memoria=False):

@@ -158,3 +158,21 @@ export async function historico(db: SQLiteDatabase, codigo: string) {
   return db.getAllAsync<{ id: number; encerrada_em: number; acumulado_s: number; tempo_aula_s: number; percentual: number }>(
     'SELECT * FROM aulas WHERE codigo = ? ORDER BY encerrada_em DESC LIMIT 20', codigo);
 }
+
+// ---- perfil (entrega final) --------------------------------------------------
+/** Todas as aulas de todas as turmas: as métricas da aba Perfil. */
+export async function todasAulas(db: SQLiteDatabase) {
+  return db.getAllAsync<{ codigo: string; encerrada_em: number; acumulado_s: number; percentual: number }>(
+    'SELECT codigo, encerrada_em, acumulado_s, percentual FROM aulas ORDER BY encerrada_em DESC');
+}
+
+/** Depois que o servidor apagou (LGPD): some também tudo do estudante neste aparelho.
+ *  Ficam as turmas que este celular administra e a preferência de tema. */
+export async function apagarDadosDoEstudante(db: SQLiteDatabase) {
+  await db.execAsync(`
+    DELETE FROM aulas;
+    DELETE FROM avisos;
+    DELETE FROM turmas WHERE papel = 'aluno';
+    DELETE FROM ajustes WHERE chave <> 'tema';
+  `);
+}

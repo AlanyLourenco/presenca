@@ -4,9 +4,11 @@ Projeto Presenca - Marco 4 (fluxo completo, persistencia e recuperacao)
 SERVIDOR DE PERMANENCIA
 
 Recebe do celular do estudante, por MQTT sobre TLS, tudo assinado (Ed25519):
-  - heartbeat (presenca.heartbeat.v3, a cada 5 s): RSSI das ancoras + token
-  - sensor    (presenca.sensor.v1): acelerometro e bateria do celular
-  - cadastro  (presenca.cadastro.v1): nome e matricula, uma vez por turma
+  - heartbeat (presenca.heartbeat.v3, a cada 1 s): RSSI das ancoras + token
+  - sensor    (presenca.sensor.v1, a cada 5 s): acelerometro, giroscopio, passos,
+                barometro, magnetometro, luz e bateria do celular
+  - cadastro  (presenca.cadastro.v2): nome e matricula SELADOS para a chave do
+                servidor, uma vez por turma (o v1, em texto claro, e legado)
   - confirmacao do atuador (presenca.comando.ack.v1)
 e:
   0. SEGURANCA (Marco 3): abre o envelope, confere quem mandou e o token
@@ -52,14 +54,16 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 
+import mapa
 import relatorio
 from banco import abrir_banco
+from contas import Contas
 from permanencia import (
-    DENTRO, FIM_DA_AULA, Parametros, Sala, calcular, classificar, texto_aviso,
+    PAUSA, DENTRO, FIM_DA_AULA, Parametros, Sala, calcular, classificar, texto_aviso,
 )
 from seguranca import (
-    ATRASO_FILA_JANELAS, JANELAS_AO_VIVO, Recusa, abrir_envelope, carregar_segredos,
-    chave_do_servidor, envelopar, identidade_da_chave, publica_hex, token_valido,
+    ATRASO_FILA_JANELAS, JANELAS_AO_VIVO, Recusa, abrir_envelope, abrir_resumo, abrir_selo,
+    carregar_segredos, chave_do_servidor, envelopar, identidade_da_chave, publica_hex, selar, token_valido,
 )
 
 try:
@@ -91,6 +95,11 @@ MUDANCA = {
 ONDE = {"dentro": "na sala", "fora": "fora da sala", "neutro": "incerto"}
 HEARTBEATS = ("presenca.heartbeat.v2", "presenca.heartbeat.v3")
 TIPOS_COMANDO = ("vibrar", "chamar", "lanterna")
+# Pedidos assinados do app que MUDAM algo (intervalo, eliminacao LGPD): so valem perto
+# do instante em que foram emitidos, e uma vez so. Sem isso, um pedido capturado no
+# broker podia ser reenviado depois (a assinatura continua valida).
+VALIDADE_PEDIDO_S = 120
+SESSAO_APP_H = 12          # o login do professor no app vale 12 h, mesmo com o servidor reiniciado
 TEXTO_COMANDO = {
     "vibrar": "O professor pediu sua atenção.",
     "chamar": "Chamada: toque em \"Estou aqui\".",
@@ -150,8 +159,12 @@ def carregar_validadores():
     """Um validador por eventType, a partir de contrato/v1/*.schema.json."""
     pasta = os.path.join(RAIZ, "contrato", "v1")
     v = {}
-    for nome in HEARTBEATS + ("presenca.sensor.v1", "presenca.cadastro.v1",
-                              "presenca.comando.v1", "presenca.comando.ack.v1"):
+    for nome in HEARTBEATS + ("presenca.sensor.v1", "presenca.cadastro.v1", "presenca.cadastro.v2",
+                              "presenca.turma.v1",
+                              "presenca.comando.v1", "presenca.comando.ack.v1",
+                              "presenca.conta.pedido.v1", "presenca.conta.prova.v1", "presenca.conta.criar.v1",
+                              "presenca.apagar.v1",
+                              "presenca.pausa.v1"):
         with open(os.path.join(pasta, f"{nome}.schema.json"), encoding="utf-8") as f:
             schema = json.load(f)
         v[nome] = (schema, Draft202012Validator(schema) if Draft202012Validator else None)
@@ -232,7 +245,7 @@ class Sessao:
                      percentual=min(100.0, r.percentual(p)))
             if self.encerrada:
                 d["encerrada_em"] = datetime.now(timezone.utc)
-                d["aprovado"] = r.acumulado_s >= p.presenca_minima * p.duracao_aula
+                d["aprovado"] = r.aprovado(p)
         return d
 
 
@@ -284,6 +297,9 @@ class Servidor:
         self.sala = Sala.de_config(cfg)
         self.validadores = carregar_validadores()
         self.banco = banco or abrir_banco(cfg, self._aviso_banco, "--sem-banco" in sys.argv)
+        # Contas de professor (painel web e area do professor do app). A credencial
+        # de segredos.json -> painel continua valendo como administrador.
+        self.contas = Contas(self.banco, segredos.get("painel"))
         self.sessoes = {}             # aluno -> Sessao
         self.sessao = Sessao()
         self.seq_estado = 0
@@ -294,6 +310,17 @@ class Servidor:
         self.sensores_vistos = deque(maxlen=5000)
         self.ancora_ouvida = {}       # ancora -> time.time() em que alguem a ouviu
         self.ancoras_mudas = set()
+        # Mapa ao vivo (painel, aba "Ao vivo"): a ultima leitura de cada celular e o
+        # nome do cadastro. So para ver; quem decide e a sessao (permanencia.py).
+        self.ao_vivo = {}             # aluno -> {em, rssi, regiao, turma}
+        self.nomes = {}               # aluno -> nome do cadastro
+        # Intervalo do professor: (turma, aulaId) -> [[inicio, fim ou None], ...] em
+        # relogio de parede. Sem entrada, vale o intervalo da agenda (config).
+        self.pausas = {}
+        self.professores_app = {}     # pseudonimo do aparelho -> conta que entrou no app (e no banco)
+        self.pedidos_vistos = deque(maxlen=5000)   # (aluno, emitido em ms) ja atendidos
+        self.chaves_professores = {}  # pseudonimo do aparelho do professor -> chave publica (selo do relatorio)
+        self.relatorio_claro_limpo = set()   # turmas cujo relatorio antigo, em texto claro, ja saiu do broker
         self.comandos = {}            # comandoId -> dict (enviados por este servidor)
         self.turmas_sujas = set()     # relatorio a republicar
         self.painel_a_cada = 0 if self.quieto else cfg.get("painel_a_cada", 12)
@@ -308,14 +335,22 @@ class Servidor:
                 segredos, "servidor", cfg.get("client_id", "presenca-servidor"), usar_websocket(cfg))
             self.cliente.on_connect = self._ao_conectar
             self.cliente.on_disconnect = self._ao_desconectar
+            self.cliente.on_subscribe = self._ao_assinar
             self.cliente.on_message = self._ao_receber
 
     def topico(self, nome):
-        return self.cfg[f"topico_{nome}"]
+        # Topicos novos (conta, lgpd) tem padrao: ao lado do de cadastro.
+        return self.cfg.get(f"topico_{nome}") or self.cfg["topico_cadastro"].rsplit("/", 1)[0] + f"/{nome}"
 
     # -- recuperacao ---------------------------------------------------------
     def recuperar(self):
-        """Volta a aula que estava em andamento quando o servidor caiu."""
+        """Volta a aula que estava em andamento quando o servidor caiu, e os celulares
+        de professor que tinham entrado (para o intervalo e o relatorio selado)."""
+        for l in self.banco.aparelhos_professores(SESSAO_APP_H) or []:
+            conta = self.contas.conta(l["email"])
+            if conta is not None:
+                self.professores_app[l["aluno"]] = conta
+                self.chaves_professores[l["aluno"]] = l["chave_publica"]
         linhas = self.banco.sessoes_abertas(self.cfg.get("recuperar_horas", 3))
         for l in linhas:
             s = reconstruir(l, self.banco.eventos_da_sessao(l["id"]), self.p)
@@ -337,14 +372,26 @@ class Servidor:
             print(f"{VERMELHO}{NEGRITO}O broker RECUSOU a conexão: {rc}. "
                   f"Confira usuário e senha em segredos.json.{RESET}")
             return
+        # O EMQX Serverless gratuito aceita no MAXIMO 10 assinaturas por conexao (a 11a volta
+        # "Unspecified error" no SUBACK): por isso as de conta vao num filtro so. Hoje: 9.
+        self._assinaturas = {}
+        def assinar(filtro):
+            _, mid = cliente.subscribe(filtro, qos=1)
+            self._assinaturas[mid] = filtro
         for nome in ("heartbeat", "sensor"):
-            cliente.subscribe(self.topico(nome), qos=1)
+            assinar(self.topico(nome))
         # Cadastro RETIDO, um topico por aluno: ao (re)conectar o broker reentrega
         # todos. Assim o nome nao se perde se o servidor estava fora quando o
         # aluno se cadastrou.
-        cliente.subscribe(self.topico("cadastro") + "/+", qos=1)
-        cliente.subscribe(self.topico("comando") + "/+", qos=1)
-        cliente.subscribe(self.topico("comando_ack") + "/+", qos=1)
+        assinar(self.topico("cadastro") + "/+")
+        assinar(self.topico("comando") + "/+")
+        assinar(self.topico("comando_ack") + "/+")
+        # Login do professor no app (desafio) e eliminacao pedida pelo aluno.
+        assinar(self.topico("conta") + "/+")          # pedido, prova e criar (resposta/<id> nao casa)
+        assinar(self.topico("lgpd") + "/+")
+        assinar(self.topico("pausa") + "/+")          # botao de intervalo do app
+        # Turmas publicadas pelo app do professor (retidas): quem cria a turma vira o dono dela.
+        assinar(self.topico("turma") + "/+")
         print(f"{VERDE}Conectado ao {self.segredos['broker']}, porta {self.porta} "
               f"({descrever_transporte(self.cfg)}, usuário {self.segredos['servidor']['usuario']}).{RESET}")
         print(f"{CINZA}Chave pública do servidor (o app confere estado, avisos, comandos e relatório):\n"
@@ -354,12 +401,38 @@ class Servidor:
               f"{self.cfg.get('intervalo_heartbeat_s', 5)} s.{RESET}")
         self._cabecalho_sessao()
 
+    def _ao_assinar(self, cliente, userdata, mid, codigos, properties=None):
+        """Assinatura recusada pelo broker = mensagens que nunca chegam: avisa alto."""
+        for rc in codigos if isinstance(codigos, (list, tuple)) else [codigos]:
+            falhou = getattr(rc, "is_failure", None)
+            if falhou if falhou is not None else (isinstance(rc, int) and rc >= 0x80):
+                print(f"{VERMELHO}{NEGRITO}O broker RECUSOU a assinatura de "
+                      f"{getattr(self, '_assinaturas', {}).get(mid, mid)} ({rc}). "
+                      f"O EMQX Serverless aceita até 10 por conexão.{RESET}")
+
     def _ao_desconectar(self, cliente, userdata, *args):
         self._aviso_linha(MAGENTA, "… BROKER", "conexão com o broker caiu; tentando de novo sozinho")
 
     def _ao_receber(self, cliente, userdata, msg):
         recebido_em = datetime.now(timezone.utc)      # carimbo do servidor
         topico = msg.topic
+        # Contas e LGPD: fora da trava, numa thread (scrypt e banco podem demorar).
+        if topico in (self.topico("conta") + "/pedido", self.topico("conta") + "/prova",
+                      self.topico("conta") + "/criar"):
+            threading.Thread(target=self._processar_conta, args=(msg.payload, recebido_em, topico), daemon=True).start()
+            return
+        if topico.startswith(self.topico("lgpd") + "/"):
+            threading.Thread(target=self._processar_apagar, args=(msg.payload, recebido_em, topico), daemon=True).start()
+            return
+        if topico.startswith(self.topico("pausa") + "/") and topico.count("/") == self.topico("pausa").count("/") + 1:
+            # a conta do aparelho pode ter de vir do banco: fora da trava
+            threading.Thread(target=self._processar_pausa_do_app, args=(msg.payload, recebido_em, topico),
+                             daemon=True).start()
+            return
+        if topico.startswith(self.topico("turma") + "/") and topico.count("/") == self.topico("turma").count("/") + 1:
+            threading.Thread(target=self._processar_turma, args=(msg.payload, recebido_em, topico),
+                             daemon=True).start()
+            return
         with self.trava:
             if topico == self.topico("heartbeat"):
                 self._processar(msg.payload, recebido_em, topico)
@@ -460,6 +533,11 @@ class Servidor:
                     self.ancoras_mudas.discard(a["id"])
                     self._aviso_linha(CIANO, "+ ÂNCORA", f"{a['id']} voltou a ser ouvida")
 
+        if not dado.get("bufferizado"):
+            self.ao_vivo[dado["aluno"]] = {
+                "em": time.time(), "regiao": dado.get("state"), "turma": dado.get("turma"),
+                "rssi": {a["id"]: a["rssi"] for a in dado["ancoras"]}}
+
         eid, seq, boot = dado["eventId"], dado["sequence"], dado["bootId"]
         s = self._sessao_do_aluno(dado["aluno"], boot, dado.get("turma"), dado.get("aulaId"))
 
@@ -521,7 +599,8 @@ class Servidor:
         classe, pos = classificar(dado, self.sala)
         s.log.append({"t": t, "classe": classe})
 
-        r = calcular([(e["t"], e["classe"]) for e in s.log], self.p, inicio=s.inicio)
+        r = calcular([(e["t"], e["classe"]) for e in s.log], self.p, inicio=s.inicio,
+                     pausas=self._pausas_da_sessao(s))
         mudou = s.ultimo_resultado is None or r.estado != s.ultimo_resultado.estado
         s.ultimo_resultado = r
         if r.encerrada:
@@ -529,7 +608,7 @@ class Servidor:
 
         dentro_pol = None if pos is None else self.sala.contem(pos)
         self._mostrar(dado, t - s.inicio, classe, pos, r, mudou, s)
-        self._publicar_estado(dado["aluno"], r, classe, pos, dentro_pol)
+        self._publicar_estado(dado["aluno"], r, classe, pos, dentro_pol, self._fim_da_pausa_ms(s))
         self._publicar_avisos(dado["aluno"], r, s)
         self._gravar(dado, recebido_em, classificacao,
                      {"t": round(t - s.inicio, 3), "t_linha": t, "classe": classe,
@@ -608,19 +687,168 @@ class Servidor:
         if not payload:
             return                                 # retido apagado (aluno eliminado)
         try:
-            dado, chave = self._abrir_do_aluno(topico, payload, ("presenca.cadastro.v1",),
+            dado, chave = self._abrir_do_aluno(topico, payload, ("presenca.cadastro.v1", "presenca.cadastro.v2"),
                                                contato=not retido)
             if topico.rsplit("/", 1)[-1] != dado["aluno"]:
                 raise Recusa("IDENTIDADE TROCADA", f"cadastro de {dado['aluno']} no tópico de outro aluno")
+            legado = dado["eventType"] == "presenca.cadastro.v1"
+            pessoal = dado if legado else self._abrir_pessoal(dado["pessoal"])
         except Recusa as r:
             self._recusar(r, topico, recebido_em)
             return
         _, device = identidade_da_chave(chave)
+        nome = pessoal["nome"].strip()
         self.banco.identificacao(dado["aluno"], chave, device, dado["turma"],
-                                 dado["nome"].strip(), dado.get("matricula", "").strip() or None)
+                                 nome, (pessoal.get("matricula") or "").strip() or None,
+                                 (pessoal.get("email") or "").strip().lower() or None)
         self.turmas_sujas.add(dado["turma"])
-        self._aviso_linha(CIANO, "+ CADASTRO", f"{dado['aluno']} = {dado['nome']} (turma {dado['turma']})"
-                          + (" (retido no broker)" if retido else ""))
+        self.nomes[dado["aluno"]] = nome
+        if legado and self.cliente is not None:
+            # APK antigo: o nome estava em texto claro, retido no broker. Ja esta gravado
+            # aqui; tira a copia de la (LGPD).
+            self.cliente.publish(topico, b"", qos=1, retain=True)
+        self._aviso_linha(CIANO, "+ CADASTRO", f"{dado['aluno']} = {nome} (turma {dado['turma']})"
+                          + (" (retido no broker)" if retido else "")
+                          + (" — formato antigo, em texto claro: apagado do broker" if legado else ""))
+
+    def _abrir_pessoal(self, selo):
+        """Os dados pessoais do cadastro v2, selados para a chave do servidor."""
+        try:
+            p = json.loads(abrir_selo(self.chave, selo).decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise Recusa("FORA DO CONTRATO", "dados pessoais selados não são JSON")
+        ok = (isinstance(p, dict) and set(p) <= {"nome", "matricula", "email"}
+              and isinstance(p.get("nome"), str) and 1 <= len(p["nome"].strip()) <= 80
+              and isinstance(p.get("matricula", ""), str) and len(p.get("matricula", "")) <= 20
+              and isinstance(p.get("email", ""), str) and len(p.get("email", "")) <= 254)
+        if not ok:
+            raise Recusa("FORA DO CONTRATO", "dados pessoais selados fora do contrato (nome, matrícula, e-mail)")
+        return p
+
+    # -- contas de professor: login do APP por desafio (contas.py) ----------------
+    def _processar_conta(self, payload, recebido_em, topico):
+        """Roda numa thread propria (sem a trava): o scrypt e o banco podem demorar."""
+        with self.trava:
+            try:
+                dado, chave_aparelho = self._abrir_do_aluno(
+                    topico, payload, ("presenca.conta.pedido.v1", "presenca.conta.prova.v1",
+                                      "presenca.conta.criar.v1"), contato=False)
+            except Recusa as r:
+                self._recusar(r, topico, recebido_em)
+                return
+        pid, aluno = dado["pedidoId"], dado["aluno"]
+        resposta = f"{self.topico('conta')}/resposta/{pid}"
+        if dado["eventType"] == "presenca.conta.criar.v1":
+            try:
+                r = abrir_resumo(self.chave, dado["efemera"], dado["cifra"], dado["etiqueta"])
+                conta, motivo = self.contas.criar_com_resumo(dado["nome"], dado["email"], dado["sal"], r)
+            except Recusa as e:
+                conta, motivo = None, "O pedido chegou alterado. Tente de novo."
+                with self.trava:
+                    self._recusar(e, topico, recebido_em)
+            msg = {"eventType": "presenca.conta.resultado.v1", "pedidoId": pid, "ok": conta is not None}
+            msg.update({"nome": conta["nome"], "email": conta["email"], "admin": conta["admin"]} if conta
+                       else {"motivo": motivo})
+            if conta:                          # registra ANTES de responder: o app publica logo depois
+                self._professor_entrou(aluno, chave_aparelho, conta)
+            self._publicar(resposta, msg, qos=1)
+            with self.trava:
+                if conta:
+                    self._aviso_linha(VERDE, "+ PROFESSOR", f"{conta['email']} criou a conta pelo app ({aluno})")
+                else:
+                    self._aviso_linha(AMARELO, "! CONTA", f"{aluno}: {motivo}")
+            return
+        if dado["eventType"] == "presenca.conta.pedido.v1":
+            d = self.contas.desafio(pid, dado["email"], aluno)
+            if d is None:
+                self._publicar(resposta, {"eventType": "presenca.conta.resultado.v1", "pedidoId": pid, "ok": False,
+                                          "motivo": "banco fora do ar"}, qos=1)
+                return
+            self._publicar(resposta, {"eventType": "presenca.conta.desafio.v1", "pedidoId": pid, **d}, qos=1)
+            return
+        conta, motivo = self.contas.conferir_prova(pid, aluno, dado["prova"])
+        msg = {"eventType": "presenca.conta.resultado.v1", "pedidoId": pid, "ok": conta is not None}
+        msg.update({"nome": conta["nome"], "email": conta["email"], "admin": conta["admin"]} if conta else {"motivo": motivo})
+        if conta:                              # registra ANTES de responder: o app publica logo depois
+            self._professor_entrou(aluno, chave_aparelho, conta)
+        self._publicar(resposta, msg, qos=1)
+        with self.trava:
+            if conta:
+                self._aviso_linha(VERDE, "+ PROFESSOR", f"{conta['email']} entrou no app ({aluno})")
+            else:
+                self._aviso_linha(AMARELO, "! LOGIN", f"{aluno}: {motivo}")
+
+    def _professor_entrou(self, aparelho, chave, conta):
+        """Login do app aceito: guarda o aparelho (memoria e banco) e manda a ele, selado,
+        o relatorio de cada turma da conta. Sem a trava: le o banco. Chamar ANTES de
+        responder ao app, senao a turma que ele publica logo depois chega primeiro."""
+        with self.trava:
+            self.professores_app[aparelho] = conta
+            self.chaves_professores[aparelho] = chave
+        self.banco.lembrar_aparelho_professor(aparelho, conta["email"], chave)
+        minhas = self.contas.turmas(conta)
+        if minhas is None:                                  # administrador: todas
+            minhas = [t["turma"] for t in (self.banco.turmas() or [])]
+        with self.trava:
+            self.turmas_sujas.update(minhas)
+
+    # -- turma publicada pelo app do professor: quem cria vira o dono ------------------
+    def _processar_turma(self, payload, recebido_em, topico):
+        """Turma retida (presenca.turma.v1) assinada pelo celular que a criou. Se ele
+        entrou com uma conta de professor e a turma ainda nao tem dono, ela vai para
+        essa conta: so o dono (e o administrador) ve nomes e manda comandos. Thread propria."""
+        if not payload:
+            return                                       # turma apagada do broker
+        codigo = topico.rsplit("/", 1)[-1]
+        try:
+            with self.trava:
+                try:
+                    _, chave, dado = abrir_envelope(topico, payload.decode("utf-8"))
+                except UnicodeDecodeError:
+                    raise Recusa("não é texto")
+                motivo = self._validar(dado, ("presenca.turma.v1",))
+                if motivo:
+                    raise Recusa("FORA DO CONTRATO", motivo)
+                if dado["codigo"] != codigo:
+                    raise Recusa("TÓPICO TROCADO", f"turma {dado['codigo']} no tópico de {codigo}")
+        except Recusa as r:
+            with self.trava:
+                self._recusar(r, topico, recebido_em)
+            return
+        aparelho = identidade_da_chave(chave)[0]
+        conta = self._conta_do_aparelho(aparelho)
+        if conta is None or conta.get("admin"):
+            return                    # quem nao entrou com conta nao vira dono (o administrador ve todas)
+        donos = self.banco.professores_da_turma(codigo)
+        if donos is None:
+            with self.trava:
+                self._aviso_linha(AMARELO, "! TURMA", f"{codigo}: banco fora; vai para a conta na próxima publicação")
+            return
+        if donos == [] and self.contas.vincular(conta, codigo) is None:
+            with self.trava:
+                self.turmas_sujas.add(codigo)
+                self._aviso_linha(VERDE, "+ TURMA", f"{codigo} ({dado['nome']}) agora é da conta {conta['email']}")
+
+    # -- eliminacao pedida pelo PROPRIO aluno (LGPD art. 18, VI) ------------------
+    def _processar_apagar(self, payload, recebido_em, topico):
+        """Roda numa thread propria: esquecer_aluno pega a trava sozinho."""
+        with self.trava:
+            try:
+                dado, _ = self._abrir_do_aluno(topico, payload, ("presenca.apagar.v1",), contato=False)
+                if topico.rsplit("/", 1)[-1] != dado["aluno"]:
+                    raise Recusa("IDENTIDADE TROCADA", f"pedido de {dado['aluno']} no tópico de outro aluno")
+                self._conferir_frescor(dado["aluno"], dado["emMs"])
+            except Recusa as r:
+                self._recusar(r, topico, recebido_em)
+                return
+        aluno = dado["aluno"]
+        n = self.esquecer_aluno(aluno)
+        msg = {"eventType": "presenca.apagar.feito.v1", "aluno": aluno, "ok": n is not None}
+        msg.update({"linhas": n} if n is not None else {"motivo": "banco fora do ar; peça de novo em instantes"})
+        self._publicar(f"{self.topico('lgpd')}/{aluno}/feito", msg, qos=1)
+        with self.trava:
+            self._aviso_linha(MAGENTA, "- LGPD", f"{aluno} pediu e teve os dados apagados" if n is not None
+                              else f"{aluno} pediu a eliminação, mas o banco está fora")
 
     def esquecer_aluno(self, aluno):
         """LGPD art. 18, VI: apaga o aluno de TODO lugar onde o servidor o guarda:
@@ -639,12 +867,187 @@ class Servidor:
             self.chaves_vistas.pop(aluno, None)
             self.silenciosos.discard(aluno)
             self.bateria.pop(aluno, None)
+            self.ao_vivo.pop(aluno, None)
+            self.nomes.pop(aluno, None)
             self.turmas_sujas.update(t for t in turmas if t)
             n["recebidos.log"] = self._apagar_do_log(aluno)
         if self.cliente is not None:
             for nome in ("cadastro", "estado"):
                 self.cliente.publish(f"{self.topico(nome)}/{aluno}", b"", qos=1, retain=True)
         return n
+
+    # -- intervalo do professor (PAUSA_PROGRAMADA) ----------------------------------
+    def _agenda_parede(self, s):
+        """O intervalo da agenda desta sessao, em relogio de parede."""
+        if s.inicio is None or s.offset_parede is None:
+            return []
+        return [[s.inicio + a + s.offset_parede, s.inicio + b + s.offset_parede]
+                for a, b in self.p.pausas_da_agenda()]
+
+    def _pausas_parede(self, s):
+        manual = self.pausas.get((s.turma, s.aula_id))
+        return self._agenda_parede(s) if manual is None else manual
+
+    def _pausas_da_sessao(self, s):
+        """As pausas para calcular(): segundos desde o inicio da aula. None = agenda."""
+        manual = self.pausas.get((s.turma, s.aula_id))
+        if manual is None or s.inicio is None or s.offset_parede is None:
+            return None
+        base = s.inicio + s.offset_parede
+        return [(a - base, None if b is None else b - base) for a, b in manual]
+
+    def _fim_da_pausa_ms(self, s, agora=None):
+        agora = agora or time.time()
+        for a, b in self._pausas_parede(s):
+            if a <= agora and (b is None or agora < b):
+                return None if b is None else int(b * 1000)
+        return None
+
+    def _abertas_da_turma(self, turma):
+        return [s for s in self.sessoes.values() if s.turma == turma and not s.encerrada
+                and s.inicio is not None and s.offset_parede is not None]
+
+    def situacao_pausa(self, turma):
+        """Para o painel e o app: ha aula aberta? esta em intervalo? quando e o da agenda?"""
+        with self.trava:
+            abertas = self._abertas_da_turma(turma)
+            if not abertas:
+                return {"turma": turma, "aulaAberta": False, "emPausa": False}
+            s, agora = abertas[0], time.time()
+            pausas = self._pausas_parede(s)
+            aberta = next((p for p in pausas if p[0] <= agora and (p[1] is None or agora < p[1])), None)
+            agenda = self._agenda_parede(s)
+            return {"turma": turma, "aulaAberta": True, "emPausa": aberta is not None,
+                    "pausaDesdeMs": None if aberta is None else int(aberta[0] * 1000),
+                    "pausaAteMs": None if aberta is None or aberta[1] is None else int(aberta[1] * 1000),
+                    "manual": (s.turma, s.aula_id) in self.pausas,
+                    "agenda": [[int(a * 1000), int(b * 1000)] for a, b in agenda],
+                    "margemVoltaS": self.p.margem_volta, "alunos": len(abertas)}
+
+    def pausar(self, turma, iniciar, quem="professor"):
+        """Botao do professor: iniciar=True abre um intervalo agora; False retoma a
+        aula. A primeira vez que o professor mexe, a agenda daquela aula vira
+        manual: o que da agenda ja comecou fica, o que ainda nao comecou sai
+        (o professor adiantou o intervalo). Devolve a situacao ou None (sem aula)."""
+        with self.trava:
+            abertas = self._abertas_da_turma(turma)
+            if not abertas:
+                return None
+            agora = time.time()
+            for aula_id in {s.aula_id for s in abertas}:
+                chave = (turma, aula_id)
+                if chave not in self.pausas:
+                    ref = next(s for s in abertas if s.aula_id == aula_id)
+                    self.pausas[chave] = [[a, None if b > agora else b]
+                                          for a, b in self._agenda_parede(ref) if a <= agora]
+                lista = self.pausas[chave]
+                aberta = bool(lista) and lista[-1][1] is None
+                if iniciar and not aberta:
+                    lista.append([agora, None])
+                elif not iniciar and aberta:
+                    lista[-1][1] = agora
+            for s in abertas:
+                self._recalcular(s)
+            self._aviso_linha(CIANO, "‖ INTERVALO" if iniciar else "▶ AULA",
+                              f"turma {turma}: {quem} {'iniciou o intervalo' if iniciar else 'retomou a aula'}")
+        sit = self.situacao_pausa(turma)
+        # retido: o app do professor ve na hora se a turma esta em intervalo
+        self._publicar(f"{self.topico('pausa')}/{turma}/estado", sit, qos=1, retain=True)
+        return sit
+
+    def _recalcular(self, s):
+        """Refaz a sessao sem heartbeat novo (o professor mexeu no intervalo) e avisa o celular."""
+        if not s.log:
+            return
+        r = calcular([(e["t"], e["classe"]) for e in s.log], self.p, inicio=s.inicio,
+                     pausas=self._pausas_da_sessao(s),
+                     ate=time.time() - s.offset_parede - s.inicio)
+        s.ultimo_resultado = r
+        self._publicar_estado(s.aluno, r, None, None, None, self._fim_da_pausa_ms(s))
+        self.banco.salvar_sessao(s.para_banco(self.cfg.get("entity_id"), self.p))
+        if s.turma:
+            self.turmas_sujas.add(s.turma)
+
+    def _conferir_frescor(self, aluno, emitido_ms):
+        """Pedido que muda algo: recente (VALIDADE_PEDIDO_S) e atendido uma vez so.
+        Chamar com a trava."""
+        idade = abs(agora_ms() - int(emitido_ms)) / 1000
+        if idade > VALIDADE_PEDIDO_S:
+            raise Recusa("PEDIDO VENCIDO", f"emitido há {idade:.0f} s (limite {VALIDADE_PEDIDO_S} s): "
+                                           f"repetição de um pedido antigo ou relógio do celular errado")
+        if (aluno, emitido_ms) in self.pedidos_vistos:
+            raise Recusa("REPETIDA", "este pedido assinado já foi atendido")
+        self.pedidos_vistos.append((aluno, emitido_ms))
+
+    def _conta_do_aparelho(self, aluno):
+        """A conta de professor que entrou neste aparelho: da memoria ou, depois de
+        reiniciar o servidor, do banco (SESSAO_APP_H). Sem a trava: le o banco."""
+        with self.trava:
+            conta = self.professores_app.get(aluno)
+        if conta is not None:
+            return conta
+        linha = self.banco.aparelho_professor(aluno, SESSAO_APP_H)
+        conta = self.contas.conta(linha["email"]) if linha else None
+        if conta is not None:
+            with self.trava:
+                self.professores_app[aluno] = conta
+                self.chaves_professores[aluno] = linha["chave_publica"]
+        return conta
+
+    def _processar_pausa_do_app(self, payload, recebido_em, topico):
+        """O botao do app do professor: assinado pelo aparelho que entrou com a conta.
+        Roda numa thread propria (a conta e as turmas dela podem vir do banco)."""
+        try:
+            with self.trava:
+                dado, _ = self._abrir_do_aluno(topico, payload, ("presenca.pausa.v1",), contato=False)
+                turma = topico.rsplit("/", 1)[-1]
+                if dado["turma"] != turma:
+                    raise Recusa("TÓPICO TROCADO", f"pausa da turma {dado['turma']} no tópico de {turma}")
+                self._conferir_frescor(dado["aluno"], dado["emitidoEmMs"])
+            conta = self._conta_do_aparelho(dado["aluno"])
+            if conta is None or not self.contas.pode_ver(conta, turma):
+                raise Recusa("SEM PERMISSÃO", f"{dado['aluno']} não é professor da turma {turma}")
+        except Recusa as r:
+            with self.trava:
+                self._recusar(r, topico, recebido_em)
+            return
+        self.pausar(turma, dado["acao"] == "iniciar", conta["email"])
+
+    def mapa_ao_vivo(self, turmas=None):
+        """Retrato para o mapa do painel: a sala, as ancoras e cada celular ouvido
+        nos ultimos `mapa_some_s` segundos. turmas=None (administrador) = todos."""
+        agora = time.time()
+        some = self.cfg.get("mapa_some_s", 60)
+        silencio = self.cfg.get("silencio_s", 6)
+        with self.trava:
+            ancoras = [{"id": i, "x": x, "y": y, "muda": i in self.ancoras_mudas,
+                        "ouvidaHaS": None if i not in self.ancora_ouvida
+                        else round(agora - self.ancora_ouvida[i], 1)}
+                       for i, (x, y) in self.sala.ancoras.items()]
+            alunos = []
+            for aluno, v in self.ao_vivo.items():
+                ha = agora - v["em"]
+                if ha > some or (turmas is not None and v["turma"] not in turmas):
+                    continue
+                s = self.sessoes.get(aluno)
+                r = s.ultimo_resultado if s is not None else None
+                pos, metodo = mapa.estimar(self.sala, v["rssi"], aluno)
+                alunos.append({
+                    "aluno": aluno, "nome": self.nomes.get(aluno), "turma": v["turma"],
+                    "regiao": v["regiao"], "rssi": v["rssi"],
+                    "distancias": {i: round(mapa.distancia(self.sala, x), 2)
+                                   for i, x in v["rssi"].items() if x is not None},
+                    "pos": None if pos is None else [round(pos[0], 2), round(pos[1], 2)],
+                    "metodo": metodo, "haS": round(ha, 1), "silencioso": ha > silencio,
+                    "estado": None if r is None or s.encerrada else r.estado,
+                    "percentual": None if r is None else round(min(100.0, r.percentual(self.p)), 1),
+                })
+        alunos.sort(key=lambda a: (a["nome"] or a["aluno"]).lower())
+        return {"agoraMs": int(agora * 1000), "intervaloHeartbeatS": self.cfg.get("intervalo_heartbeat_s", 1),
+                "sala": {"id": self.cfg.get("entity_id"), "poligono": self.sala.poligono,
+                         "raioDentroM": self.cfg["sala"].get("raio_dentro_m", 1.0),
+                         "rssi1m": self.sala.rssi_1m, "expoente": self.sala.expoente},
+                "ancoras": ancoras, "alunos": alunos}
 
     def _apagar_do_log(self, aluno):
         """Reescreve recebidos.log sem as linhas do aluno. Devolve quantas saíram."""
@@ -708,7 +1111,7 @@ class Servidor:
         if self.cliente is not None:
             self.cliente.publish(topico, envelopar(self.chave, "servidor", topico, msg), qos=qos, retain=retain)
 
-    def _publicar_estado(self, aluno, r, classe, pos, dentro_pol):
+    def _publicar_estado(self, aluno, r, classe, pos, dentro_pol, fim_pausa_ms=None):
         self.seq_estado += 1
         msg = {
             "eventType": "presenca.estado.v1",
@@ -727,6 +1130,12 @@ class Servidor:
             "encerrada": r.encerrada,
             "emitidoEmMs": agora_ms(),
         }
+        if classe is None:
+            del msg["classe"]
+        if r.margem_restante_s:
+            msg["margemRestanteS"] = round(r.margem_restante_s, 1)
+        if r.estado == PAUSA and fim_pausa_ms is not None:
+            msg["pausaAteMs"] = fim_pausa_ms
         self._publicar(f"{self.topico('estado')}/{aluno}", msg, qos=0, retain=True)
 
     def _publicar_avisos(self, aluno, r, s):
@@ -762,13 +1171,25 @@ class Servidor:
         """Le o banco: NUNCA chamar segurando self.trava (banco lento = mensagens paradas)."""
         with self.trava:
             turmas, self.turmas_sujas = self.turmas_sujas, set()
+            aparelhos = [(a, c, self.chaves_professores.get(a)) for a, c in self.professores_app.items()]
         for turma in turmas:
             rel = self.montar_relatorio(turma)
             if rel is None:                        # banco fora: tenta no proximo ciclo
                 with self.trava:
                     self.turmas_sujas.add(turma)
                 continue
-            self._publicar(f"{self.topico('relatorio')}/{turma}", rel, qos=1, retain=True)
+            if turma not in self.relatorio_claro_limpo and self.cliente is not None:
+                # versoes anteriores publicavam o relatorio (com nomes) em texto claro aqui
+                self.cliente.publish(f"{self.topico('relatorio')}/{turma}", b"", qos=1, retain=True)
+                self.relatorio_claro_limpo.add(turma)
+            # Com nomes e matriculas: vai SELADO, um por celular de professor dono da turma.
+            texto = json.dumps(rel, ensure_ascii=False, default=str).encode("utf-8")
+            for aparelho, conta, chave in aparelhos:
+                if not chave or not self.contas.pode_ver(conta, turma):
+                    continue
+                self._publicar(f"{self.topico('relatorio')}/{turma}/{aparelho}", {
+                    "eventType": "presenca.relatorio.selado.v1", "turma": turma, "aparelho": aparelho,
+                    "emitidoEmMs": agora_ms(), "selo": selar(chave, texto)}, qos=1, retain=True)
 
     # -- vigia: silencio, ancora muda, banco, relatorio ----------------------
     def _inicio_da_aula(self, aula_id, t, offset):
@@ -790,14 +1211,15 @@ class Servidor:
             return
         r = calcular([(e["t"], e["classe"]) for e in s.log], self.p, inicio=s.inicio,
                      fechar_em=s.inicio + self.p.duracao_aula,
-                     silencio_s=self.cfg.get("validade_heartbeat_s", 10))
+                     silencio_s=self.cfg.get("validade_heartbeat_s", 10),
+                     pausas=self._pausas_da_sessao(s))
         s.ultimo_resultado, s.encerrada = r, True
         self.banco.salvar_sessao(s.para_banco(self.cfg.get("entity_id"), self.p))
         if s.turma:
             self.turmas_sujas.add(s.turma)
         self._aviso_linha(CIANO, "■ AULA FECHADA",
                           f"{s.aluno}: {motivo}; fechada no fim da aula com "
-                          f"{r.percentual(self.p):.0f} % ({'presente' if r.acumulado_s >= self.p.presenca_minima * self.p.duracao_aula else 'falta'})")
+                          f"{r.percentual(self.p):.0f} % ({'presente' if r.aprovado(self.p) else 'falta'})")
 
     def _fechar_vencidas(self, agora):
         folga = self.cfg.get("fechar_apos_s", 10)
@@ -920,7 +1342,7 @@ class Servidor:
                 print(f"     ainda em aberto: {num(r.provisorio_s)} s (pode entrar ou sair da conta)")
             print(f"  Tolerância usada:  {num(r.ausencia_usada_s)} s de {num(p.orcamento, 0)} s")
             if final:
-                ok = r.acumulado_s >= p.presenca_minima * p.duracao_aula
+                ok = r.aprovado(p)
                 print(f"  {NEGRITO}Resultado:         {'APROVADO' if ok else 'REPROVADO'} nesta aula "
                       f"(precisa de {num(p.presenca_minima * 100, 0)} %){RESET}{CIANO}")
             if r.transicoes:

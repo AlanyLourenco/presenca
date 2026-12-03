@@ -3,7 +3,8 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, Text, View } from 'react-native';
 import QRCode from 'react-native-qrcode-svg';
-import { CALIBRACAO_MS, DISTANCIA_LIMITE_M, DURACAO_AULA_DEMO_S, SALAS, topicos } from '@/lib/config';
+import { CALIBRACAO_MS, DISTANCIA_LIMITE_M, DURACAO_AULA_DEMO_S, INTERVALO_DEMO_S, SALAS, topicos } from '@/lib/config';
+import { pedirPausa, useSituacaoPausa } from '@/lib/pausa';
 import { apagarTurma, obterTurma, salvarTurma, type TurmaLocal } from '@/lib/db';
 import { mqtt } from '@/lib/mqtt';
 import { publicarTurma } from '@/lib/rede-turma';
@@ -12,7 +13,7 @@ import { useAncora } from '@/lib/usar-ancora';
 import {
   aulaEmAndamento, conteudoQr, DIAS, horaValida, limiaresDa, novaAulaAgora, periodoValido, type Periodo,
 } from '@/lib/turma';
-import { Botao, Campo, Cartao, Chip, estilos, IndicadorConexao, Linha, Tela, Texto, Titulo } from '@/ui/componentes';
+import { Botao, Campo, Cartao, Chip, estilos, Hero, IndicadorConexao, Linha, Tela, Texto, Titulo } from '@/ui/componentes';
 import { espaco, useCores } from '@/ui/tema';
 
 /** "1930" → "19:30" enquanto digita. */
@@ -41,6 +42,9 @@ export default function EditarTurma() {
   const [qual, setQual] = useState('anc-pc-1');
   // O admin também escuta as âncoras: é ele quem define o que é 1 m de cada uma.
   const ancora = useAncora(t ? limiaresDa(t) : {}, ancorasDaSala);
+  const pausa = useSituacaoPausa(codigo ?? null);
+  const [msgPausa, setMsgPausa] = useState('');
+  const [acaoPausa, setAcaoPausa] = useState<{ acao: 'iniciar' | 'retomar'; em: number } | null>(null);
 
   useEffect(() => {
     obterTurma(db, codigo, 'admin').then(setT);
@@ -83,6 +87,22 @@ export default function EditarTurma() {
 
   const demo = t.aulaAgora && aulaEmAndamento({ periodos: [], aulaAgora: t.aulaAgora }, new Date(agora));
   const restante = demo ? Math.ceil((demo.fimMs - agora) / 1000) : 0;
+  // Intervalo: vale a agenda até o professor apertar o botão nesta aula; depois, o botão
+  // manda (como no servidor). A situação retida do servidor confirma.
+  const decorrido = demo && t.aulaAgora ? (agora - t.aulaAgora.inicioMs) / 1000 : 0;
+  const naAgenda = decorrido >= INTERVALO_DEMO_S[0] && decorrido < INTERVALO_DEMO_S[1];
+  const botaoNestaAula = acaoPausa && t.aulaAgora && acaoPausa.em >= t.aulaAgora.inicioMs;
+  const emPausa = botaoNestaAula ? acaoPausa!.acao === 'iniciar' : naAgenda;
+  const confirmado = !!botaoNestaAula && !!pausa && pausa.emPausa === emPausa;
+
+  async function intervalo(acao: 'iniciar' | 'retomar') {
+    if (await pedirPausa(codigo, acao)) {
+      setAcaoPausa({ acao, em: Date.now() });
+      setMsgPausa('');
+    } else {
+      setMsgPausa('Sem conexão com o servidor: o pedido não saiu.');
+    }
+  }
 
   async function iniciarDemo() {
     const nova = { ...t!, aulaAgora: novaAulaAgora(Date.now()) };
@@ -126,16 +146,19 @@ export default function EditarTurma() {
     ]);
   }
 
+  // Sem cabeçalho: a seta fica ao lado do título (Hero).
+  const voltar = () => (router.canGoBack() ? router.back() : router.replace('/admin'));
+
   return (
-    <Tela>
-      <Stack.Screen options={{ title: t.nome }} />
-      <IndicadorConexao />
+    <Tela topo>
+      <Stack.Screen options={{ title: 'Turma', headerShown: false }} />
+      <Hero antes={t.nome} aoVoltar={voltar} apoio={<Linha><IndicadorConexao /></Linha>} />
 
       {/* ---------------- código e QR ---------------- */}
       <Cartao estilo={{ alignItems: 'center' }}>
         <Texto suave>Código da turma</Texto>
-        <Text selectable style={{ color: c.texto, fontSize: 36, fontWeight: '800', letterSpacing: 8 }}>{t.codigo}</Text>
-        <View style={{ padding: espaco.m, backgroundColor: '#FFFFFF', borderRadius: 8 }}>
+        <Text selectable style={{ color: c.texto, fontSize: 40, fontWeight: '500', letterSpacing: 10 }}>{t.codigo}</Text>
+        <View style={{ padding: espaco.l, backgroundColor: c.painel, borderRadius: 22 }}>
           <QRCode value={conteudoQr(t.codigo)} size={200} />
         </View>
         <Texto suave tamanho={13}>Mostre este QR na primeira aula. O estudante lê uma vez só.</Texto>
@@ -159,11 +182,12 @@ export default function EditarTurma() {
         {t.periodos.map((p, i) => (
           <View key={`${p.dia}-${p.inicio}-${i}`}
                 style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-                         borderBottomWidth: 1, borderBottomColor: c.borda, paddingVertical: espaco.s }}>
+                         borderBottomWidth: 1, borderBottomColor: c.borda }}>
             <Text style={{ color: c.texto, fontSize: 16 }}>
               <Text style={{ fontWeight: '700' }}>{DIAS[p.dia]}</Text>  {p.inicio} – {p.fim}
             </Text>
-            <Pressable accessibilityRole="button" hitSlop={12}
+            <Pressable accessibilityRole="button" accessibilityLabel={`Remover o horário de ${DIAS[p.dia]}, ${p.inicio}`}
+                       style={{ minHeight: 44, justifyContent: 'center', paddingLeft: espaco.l }}
                        onPress={() => alterar({ periodos: t.periodos.filter((_, j) => j !== i) })}>
               <Text style={{ color: c.fora, fontWeight: '600' }}>Remover</Text>
             </Pressable>
@@ -193,7 +217,7 @@ export default function EditarTurma() {
       {mensagem !== '' && <Texto suave>{mensagem}</Texto>}
 
       {/* ---------------- relatório e atuador (Marco 4) ---------------- */}
-      <Botao titulo="Relatório de presença e chamada" tipo="secundario"
+      <Botao titulo="Relatório de presença e chamada" tipo="destaque"
              onPress={() => router.push({ pathname: '/admin/relatorio/[codigo]', params: { codigo: t.codigo } })} />
 
       {/* ---------------- calibração da âncora ---------------- */}
@@ -235,14 +259,26 @@ export default function EditarTurma() {
       <Cartao>
         <Titulo>Aula de demonstração</Titulo>
         <Texto suave tamanho={13}>
-          Começa uma aula agora, fora da grade, com {DURACAO_AULA_DEMO_S} s — a aula de 50 min no tempo
-          comprimido do servidor (1 s = 25 s). Serve para mostrar o sistema funcionando em sala.
+          Começa uma aula agora, fora da grade, com {DURACAO_AULA_DEMO_S} s: a noite de 18:50 às 22:00 no tempo
+          comprimido do servidor (1 s = 50 s), com o intervalo das 20:20 entre {INTERVALO_DEMO_S[0]} s e {INTERVALO_DEMO_S[1]} s.
         </Texto>
         {demo ? (
           <>
-            <Text style={{ color: c.presente, fontWeight: '700', fontSize: 16 }}>
-              Em andamento · termina em {restante} s
+            <Text style={{ color: emPausa ? c.tolerancia : c.presente, fontWeight: '700', fontSize: 16 }}>
+              {emPausa ? 'Intervalo' : 'Em andamento'} · {Math.floor(decorrido)} s · termina em {restante} s
             </Text>
+            <Texto suave tamanho={13}>
+              No intervalo ninguém soma presença nem gasta tolerância. Depois dele, quem está fora tem uma margem
+              para voltar. O botão adianta, estende ou dá uma pausa fora da agenda.
+            </Texto>
+            <Botao titulo={emPausa ? 'Retomar aula' : 'Iniciar intervalo'} tipo={emPausa ? undefined : 'secundario'}
+                   onPress={() => intervalo(emPausa ? 'retomar' : 'iniciar')} />
+            {msgPausa !== '' && <Texto tamanho={14}>{msgPausa}</Texto>}
+            {botaoNestaAula && (
+              <Texto suave tamanho={13}>
+                {confirmado ? 'O servidor confirmou.' : 'Esperando o servidor confirmar…'}
+              </Texto>
+            )}
             <Botao titulo="Encerrar agora" tipo="perigo" onPress={encerrarDemo} />
           </>
         ) : (

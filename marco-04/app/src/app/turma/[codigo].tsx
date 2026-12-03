@@ -11,7 +11,9 @@ import {
   ultimosAvisos,
   type TurmaLocal,
 } from '@/lib/db';
+import { publicarCadastro } from '@/lib/conta';
 import { minhaIdentidade, type Eu } from '@/lib/identidade';
+import { CHAVE_PERFIL, lerPerfil } from '@/lib/perfil';
 import { mqtt } from '@/lib/mqtt';
 import { notificar, prepararNotificacoes } from '@/lib/notificacoes';
 import { desligarSegundoPlano, ligarSegundoPlano, type EstadoSegundoPlano } from '@/lib/segundo-plano';
@@ -19,8 +21,12 @@ import { acompanharTurma } from '@/lib/rede-turma';
 import { aulaEmAndamento, DIAS, idDaAula, limiaresDa, proximaAula } from '@/lib/turma';
 import { useComandos } from '@/lib/usar-comandos';
 import { useAparelho, type AvisoServidor, type EstadoServidor } from '@/lib/usar-aparelho';
-import { Botao, Campo, Cartao, Chip, IndicadorConexao, Linha, Tela, Texto, Titulo, estilos } from '@/ui/componentes';
+import {
+  Botao, Campo, Cartao, Etiqueta, Hero, IconeRedondo, IndicadorConexao, Linha, Painel, Secao, Tela, Texto, Titulo,
+  estilos,
+} from '@/ui/componentes';
 import { espaco, useCores, type Cores } from '@/ui/tema';
+import { plural } from '@/lib/plural';
 
 const PRESENCA_MINIMA = 75;   // % — o mesmo do servidor
 const NOME_REGIAO = {
@@ -52,17 +58,18 @@ export default function AulaDoEstudante() {
   const [avisoNaTela, setAvisoNaTela] = useState<string | null>(null);
   const [turmaRecusada, setTurmaRecusada] = useState('');
   // Marco 4
-  const [cadastrado, setCadastrado] = useState<string | null>(null);
-  const [nome, setNome] = useState('');
-  const [matricula, setMatricula] = useState('');
-  const [msgCadastro, setMsgCadastro] = useState('');
   const [segundoPlano, setSegundoPlano] = useState<EstadoSegundoPlano>('desligado');
 
   const recarregar = useCallback(async () => {
     setTurma(await obterTurma(db, codigo, 'aluno'));
     setAvisos(await ultimosAvisos(db, codigo));
     setAulas(await historico(db, codigo));
-    setCadastrado(await lerAjuste(db, `cadastro.${codigo}`));
+    // Entrega final: o cadastro (nome, matrícula, e-mail) sai sozinho do perfil,
+    // uma vez por turma; sem conexão, tenta de novo na próxima vez que abrir.
+    const perfil = lerPerfil(await lerAjuste(db, CHAVE_PERFIL));
+    if (perfil && !(await lerAjuste(db, `cadastro.${codigo}`)) && await publicarCadastro(perfil, codigo)) {
+      await gravarAjuste(db, `cadastro.${codigo}`, perfil.nome);
+    }
   }, [db, codigo]);
 
   useEffect(() => {
@@ -122,21 +129,6 @@ export default function AulaDoEstudante() {
 
   const prox = proximaAula(turma.periodos, relogio);
 
-  async function enviarCadastro() {
-    if (!eu) return;
-    const n = nome.trim();
-    if (n.length < 2) return setMsgCadastro('Escreva o seu nome como está na chamada.');
-    const msg = { eventType: 'presenca.cadastro.v1', aluno: eu.aluno, turma: codigo, nome: n.slice(0, 80),
-                  matricula: matricula.trim().slice(0, 20), emMs: Date.now() };
-    const topico = topicos.cadastro(eu.aluno);
-    if (!mqtt.publicar(topico, envelopar(eu.privada, eu.aluno, topico, msg), { qos: 1, retido: true })) {
-      return setMsgCadastro('Sem conexão. Tente de novo quando a internet voltar.');
-    }
-    await gravarAjuste(db, `cadastro.${codigo}`, n);
-    setCadastrado(n);
-    setMsgCadastro('');
-  }
-
   async function alternarSegundoPlano(v: boolean) {
     if (!v) { await desligarSegundoPlano(); return setSegundoPlano('desligado'); }
     setSegundoPlano(await ligarSegundoPlano());
@@ -152,35 +144,52 @@ export default function AulaDoEstudante() {
     ]);
   }
 
+  const palavras = turma.nome.trim().split(/\s+/);
+  const ultima = palavras.length > 1 ? palavras.pop()! : '';
+  const nomeAncora = (id: string) => (id === 'anc-pc-1' ? 'notebook' : id === 'anc-pc-2' ? 'ESP32' : id);
+  const resumoAncoras = ap.leitura.ancoras.length
+    ? ap.leitura.ancoras.map((a) => `${nomeAncora(a.id)} ${a.rssi === null ? 'não ouvida' : `${num(a.rssi)} dBm`}`).join(' · ')
+    : NOME_BLE[ap.estadoBle];
+
+  // Sem cabeçalho: a seta fica ao lado do título (Hero).
+  const voltar = () => (router.canGoBack() ? router.back() : router.replace('/'));
+
   return (
-    <Tela>
-      <Stack.Screen options={{ title: turma.nome }} />
-      <View style={{ gap: espaco.xs }}>
-        <Texto suave>{turma.sala} · código {turma.codigo}</Texto>
-        <IndicadorConexao />
-      </View>
+    <Tela topo>
+      <Stack.Screen options={{ title: 'Aula', headerShown: false }} />
+      <Hero antes={palavras.join(' ') + (ultima ? ' ' : '')} destaque={ultima || undefined} aoVoltar={voltar}
+            apoio={(
+              <Linha gap={6}>
+                <Etiqueta texto={turma.sala} />
+                <Etiqueta texto={`código ${turma.codigo}`} />
+                <IndicadorConexao />
+              </Linha>
+            )} />
 
       {/* ---------------- situação ---------------- */}
       <Situacao c={c} ativo={ativo} ap={ap} aula={aula} prox={prox} />
 
       {avisoNaTela && (
-        <Cartao estilo={{ borderColor: c.tolerancia, borderWidth: 2 }}>
-          <Titulo>Aviso</Titulo>
+        <Cartao estilo={{ backgroundColor: c.aviso }}>
+          <Linha gap={espaco.m}><IconeRedondo nome="sino" fundo={c.vidro} /><Titulo>Aviso</Titulo></Linha>
           <Texto>{avisoNaTela}</Texto>
-          <Botao titulo="Entendi" tipo="secundario" onPress={() => setAvisoNaTela(null)} />
+          <Botao titulo="Entendi" onPress={() => setAvisoNaTela(null)} />
         </Cartao>
       )}
 
       {/* ---------------- atuador: comando do professor (Marco 4) ---------------- */}
       {cmd.naTela && (
-        <Cartao estilo={{ borderColor: c.presente, borderWidth: 2 }}>
-          <Titulo>{cmd.naTela.de === 'professor' ? 'O professor chamou' : 'Comando do servidor'}</Titulo>
+        <Cartao estilo={{ backgroundColor: c.aviso }}>
+          <Linha gap={espaco.m}>
+            <IconeRedondo nome="pessoa" fundo={c.vidro} />
+            <Titulo>{cmd.naTela.de === 'professor' ? 'O professor chamou' : 'Comando do servidor'}</Titulo>
+          </Linha>
           <Texto>{cmd.naTela.comando.texto}</Texto>
           {cmd.lanternaAtiva && <Texto suave>A lanterna está piscando…</Texto>}
           {cmd.naTela.comando.tipo === 'chamar' && !cmd.naTela.respondido && (
             <Botao titulo="Estou aqui" onPress={cmd.responder} />
           )}
-          {cmd.naTela.respondido && <Text style={{ color: c.presente, fontWeight: '700' }}>Resposta enviada ao professor ✓</Text>}
+          {cmd.naTela.respondido && <Text style={{ color: c.presente, fontWeight: '600' }}>Resposta enviada ao professor ✓</Text>}
           <Botao titulo="Fechar" tipo="secundario" onPress={cmd.fechar} />
         </Cartao>
       )}
@@ -190,139 +199,19 @@ export default function AulaDoEstudante() {
           onCameraReady={cmd.cameraPronta} onMountError={(e) => cmd.cameraErro(e.message)} />
       )}
 
-      {/* ---------------- identificação (Marco 4) ---------------- */}
-      {cadastrado === null && (
-        <Cartao>
-          <Titulo>Identifique-se para o professor</Titulo>
-          <Texto suave tamanho={13}>
-            Só uma vez por turma. O nome fica numa tabela separada no servidor e pode ser apagado (LGPD);
-            as medições usam só o seu pseudônimo{eu ? ` (${eu.aluno})` : ''}.
-          </Texto>
-          <Campo rotulo="Nome (como na chamada)" value={nome} onChangeText={setNome} />
-          <Campo rotulo="Matrícula (opcional)" value={matricula} onChangeText={setMatricula} keyboardType="number-pad" />
-          {msgCadastro !== '' && <Text style={{ color: c.fora }}>{msgCadastro}</Text>}
-          <Botao titulo="Enviar ao professor" onPress={enviarCadastro} />
-        </Cartao>
-      )}
-
-      {/* ---------------- sinal ---------------- */}
-      <Cartao>
-        <Titulo>{ap.leitura.ancoras.length > 1 ? 'Âncoras' : 'Âncora: o notebook'}</Titulo>
-        <Texto suave tamanho={13}>{NOME_BLE[ap.estadoBle]}</Texto>
-        {ap.leitura.rssi === null ? (
-          <>
-            <Text style={{ color: c.fora, fontSize: 16, fontWeight: '700' }}>Âncora não ouvida</Text>
-            {ap.estadoBle === 'escutando' && (
-              <Texto tamanho={14}>
-                {ap.leitura.qualquerPorSegundo > 0
-                  ? `O Bluetooth do celular está funcionando (vê ${num(ap.leitura.qualquerPorSegundo)} anúncios/s de outros aparelhos), mas nenhum é a âncora. Confira se o ancora.py mostra TRANSMITINDO.`
-                  : 'O celular não está vendo nenhum aparelho Bluetooth. Ligue a LOCALIZAÇÃO do celular e confira as permissões do app.'}
-              </Texto>
-            )}
-          </>
-        ) : (
-          <>
-            <Text style={[estilos.numeroGrande, { color: c.texto }]}>{num(ap.leitura.rssi)} dBm</Text>
-            {ap.leitura.distancia !== null && (
-              <Texto>
-                Distância estimada: <Text style={{ fontWeight: '700' }}>{num(ap.leitura.distancia, 1)} m</Text>
-              </Texto>
-            )}
-          </>
-        )}
-        <Text style={{ color: ap.leitura.regiao === 'DENTRO_ALCANCE' ? c.presente : ap.leitura.regiao === 'FORA_ALCANCE' ? c.fora : c.tolerancia,
-                       fontWeight: '700', fontSize: 15 }}>
-          {!calibrada && ap.leitura.rssi !== null ? SEM_CALIBRAR : NOME_REGIAO[ap.leitura.regiao]}
-        </Text>
-        {ap.leitura.ancoras.map((a) => (
-          <Texto key={a.id} tamanho={13}>
-            {a.id === 'anc-pc-1' ? 'notebook' : a.id === 'anc-pc-2' ? 'ESP32' : a.id} ({a.id}):{' '}
-            <Text style={{ fontWeight: '700' }}>
-              {a.rssi === null ? 'não ouvida' : `${num(a.rssi)} dBm`}
-              {a.distancia !== null ? ` · ~${num(a.distancia, 1)} m` : ''}
-            </Text>
-            {a.rssi !== null && limiares[a.id] == null ? ' · sem calibração' : ''}
-          </Texto>
-        ))}
-        <Texto suave tamanho={12}>
-          âncora: {num(ap.leitura.porSegundo)} anúncios/s · todos os aparelhos: {num(ap.leitura.qualquerPorSegundo)}/s
-          {ap.leitura.token ? ` · token ${ap.leitura.token}` : ''}
-          {!calibrada ? ' · sem calibração' : ` · limiar de cada âncora definido pelo admin; sai ${HISTERESE_DB} dB abaixo`}
-        </Texto>
-      </Cartao>
-
-      {/* ---------------- sensores do celular → broker (Marco 4) ---------------- */}
-      {ativo && (
-        <Cartao>
-          <Titulo>Sensores do celular</Titulo>
-          <Texto suave tamanho={13}>
-            A cada 5 s, junto com o heartbeat, vai assinado para o broker: o quanto o celular se mexeu
-            (acelerômetro e giroscópio), os passos (andou durante a aula?), a pressão do ar (barômetro: mesmo
-            andar da turma?), o campo magnético (magnetômetro: mesma sala?), a luz ambiente (celular guardado
-            ou sobre a mesa) e a bateria.
-          </Texto>
-          {ap.sensores.disponivel === false && <Texto>Este celular não tem acelerômetro.</Texto>}
-          {ap.sensores.enviado?.acelerometro && (
-            <Texto>
-              Movimento: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.acelerometro.movimento, 3)} g</Text>
-              {ap.sensores.enviado.acelerometro.parado ? ' — parado (sobre a mesa)' : ' — em movimento'}
-            </Texto>
-          )}
-          {ap.sensores.ultimo && (
-            <Texto suave tamanho={12}>
-              agora: x {num(ap.sensores.ultimo.x, 2)} · y {num(ap.sensores.ultimo.y, 2)} · z {num(ap.sensores.ultimo.z, 2)} g
-            </Texto>
-          )}
-          {ap.sensores.enviado?.bateria && (
-            <Texto>
-              Bateria: <Text style={{ fontWeight: '700' }}>{Math.round(ap.sensores.enviado.bateria.nivel * 100)} %</Text>
-              {ap.sensores.enviado.bateria.carregando ? ' (carregando)' : ''}
-            </Texto>
-          )}
-          {ap.sensores.enviado?.giroscopio && (
-            <Texto>
-              Giroscópio: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.giroscopio.rotacao, 2)} rad/s</Text>
-            </Texto>
-          )}
-          {ap.sensores.enviado?.barometro && (
-            <Texto>
-              Barômetro: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.barometro.hPa, 1)} hPa</Text>
-            </Texto>
-          )}
-          {ap.sensores.enviado?.luz && (
-            <Texto>
-              Luz: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.luz.lux, 0)} lx</Text>
-              {ap.sensores.enviado.luz.lux < 5 ? ' — no escuro (bolso ou mochila)' : ''}
-            </Texto>
-          )}
-          {ap.sensores.enviado?.passos && (
-            <Texto>
-              Passos: <Text style={{ fontWeight: '700' }}>{ap.sensores.enviado.passos.passos}</Text>
-              {ap.sensores.enviado.passos.passos > 0 ? ` (${ap.sensores.enviado.passos.porMinuto} por minuto — andando)` : ' — parado no lugar'}
-            </Texto>
-          )}
-          {ap.sensores.enviado?.magnetometro && (
-            <Texto>
-              Campo magnético: <Text style={{ fontWeight: '700' }}>{num(ap.sensores.enviado.magnetometro.uT, 1)} µT</Text>
-            </Texto>
-          )}
-          <Texto suave tamanho={12}>
-            sensores neste celular: acelerômetro{ap.sensores.outros.giroscopio ? ', giroscópio' : ''}
-            {ap.sensores.outros.passos ? ', passos' : ''}{ap.sensores.outros.barometro ? ', barômetro' : ''}
-            {ap.sensores.outros.magnetometro ? ', magnetômetro' : ''}{ap.sensores.outros.luz ? ', luz' : ''}, bateria
-          </Texto>
-          <Texto suave tamanho={12}>leituras enviadas: {ap.envio.sensores}</Texto>
-        </Cartao>
-      )}
-
       {/* ---------------- segundo plano (Marco 4) ---------------- */}
       {ativo && (
         <Cartao>
-          <Titulo>Tela apagada</Titulo>
-          <Linha gap={espaco.m}>
-            <Switch value={segundoPlano === 'ligado'} onValueChange={alternarSegundoPlano} />
-            <Texto>Continuar contando com a tela apagada</Texto>
-          </Linha>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: espaco.m }}>
+            <IconeRedondo nome="lua" />
+            <View style={{ flex: 1 }}>
+              <Titulo>Tela apagada</Titulo>
+              <Texto suave tamanho={13}>Continuar contando com a tela apagada</Texto>
+            </View>
+            <Switch value={segundoPlano === 'ligado'} onValueChange={alternarSegundoPlano}
+                    accessibilityLabel="Continuar contando com a tela apagada" hitSlop={12}
+                    trackColor={{ true: c.tinta, false: c.painel }} thumbColor={c.cartao} />
+          </View>
           <Texto suave tamanho={12}>
             {segundoPlano === 'sem-permissao'
               ? 'Sem permissão. Em Configurações > Apps > Presença M4 > Permissões > Local, escolha "Permitir o tempo todo". O Android exige isso para o app seguir com a tela apagada; a localização não é usada nem enviada.'
@@ -332,24 +221,119 @@ export default function AulaDoEstudante() {
         </Cartao>
       )}
 
+      {/* ---------------- sinal ---------------- */}
+      <Secao titulo={ap.leitura.ancoras.length > 1 ? 'Âncoras' : 'Âncora'} icone="ancora" resumo={resumoAncoras}>
+        <Texto suave tamanho={13}>{NOME_BLE[ap.estadoBle]}</Texto>
+        {ap.leitura.rssi === null ? (
+          <>
+            <Text style={{ color: c.fora, fontSize: 16, fontWeight: '600' }}>Âncora não ouvida</Text>
+            {ap.estadoBle === 'escutando' && (
+              <Texto tamanho={14}>
+                {ap.leitura.qualquerPorSegundo > 0
+                  ? `O Bluetooth do celular está funcionando (vê ${num(ap.leitura.qualquerPorSegundo)} anúncios/s de outros aparelhos), mas nenhum é a âncora. Confira se o ancora.py mostra TRANSMITINDO.`
+                  : 'O celular não está vendo nenhum aparelho Bluetooth. Ligue a LOCALIZAÇÃO do celular e confira as permissões do app.'}
+              </Texto>
+            )}
+          </>
+        ) : (
+          <Painel>
+            <Text style={[estilos.numeroGrande, { color: c.texto, fontSize: 44, lineHeight: 48 }]}>{num(ap.leitura.rssi)} dBm</Text>
+            {ap.leitura.distancia !== null && (
+              <Texto>Distância estimada: <Text style={{ fontWeight: '600' }}>{num(ap.leitura.distancia, 1)} m</Text></Texto>
+            )}
+          </Painel>
+        )}
+        <Text style={{ color: ap.leitura.regiao === 'DENTRO_ALCANCE' ? c.presente : ap.leitura.regiao === 'FORA_ALCANCE' ? c.fora : c.tolerancia,
+                       fontWeight: '600', fontSize: 15 }}>
+          {!calibrada && ap.leitura.rssi !== null ? SEM_CALIBRAR : NOME_REGIAO[ap.leitura.regiao]}
+        </Text>
+        {ap.leitura.ancoras.map((a) => (
+          <View key={a.id} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6,
+                                    borderTopWidth: 1, borderTopColor: c.borda }}>
+            <Texto tamanho={14}>{nomeAncora(a.id)} <Text style={{ color: c.suave }}>({a.id})</Text></Texto>
+            <Texto tamanho={14}>
+              <Text style={{ fontWeight: '600' }}>
+                {a.rssi === null ? 'não ouvida' : `${num(a.rssi)} dBm`}
+                {a.distancia !== null ? ` · ~${num(a.distancia, 1)} m` : ''}
+              </Text>
+              {a.rssi !== null && limiares[a.id] == null ? ' · sem calibração' : ''}
+            </Texto>
+          </View>
+        ))}
+        <Texto suave tamanho={12}>
+          âncora: {num(ap.leitura.porSegundo)} anúncios/s · todos os aparelhos: {num(ap.leitura.qualquerPorSegundo)}/s
+          {ap.leitura.token ? ` · token ${ap.leitura.token}` : ''}
+          {!calibrada ? ' · sem calibração' : ` · limiar de cada âncora definido pelo admin; sai ${HISTERESE_DB} dB abaixo`}
+        </Texto>
+      </Secao>
+
+      {/* ---------------- sensores do celular → broker (Marco 4) ---------------- */}
+      {ativo && (
+        <Secao titulo="Sensores do celular" icone="pulso"
+               resumo={`${ap.envio.sensores} leituras enviadas ao broker`}>
+          <Texto suave tamanho={13}>
+            A cada 5 s, junto com um heartbeat, vai assinado para o broker: movimento (acelerômetro e giroscópio),
+            passos, pressão do ar (mesmo andar da turma?), campo magnético (mesma sala?), luz ambiente e bateria.
+          </Texto>
+          {ap.sensores.disponivel === false && <Texto>Este celular não tem acelerômetro.</Texto>}
+          <Linha gap={8}>
+            {ap.sensores.enviado?.acelerometro && (
+              <Medida rotulo="Movimento" valor={`${num(ap.sensores.enviado.acelerometro.movimento, 3)} g`}
+                      nota={ap.sensores.enviado.acelerometro.parado ? 'parado' : 'em movimento'} />
+            )}
+            {ap.sensores.enviado?.bateria && (
+              <Medida rotulo="Bateria" valor={`${Math.round(ap.sensores.enviado.bateria.nivel * 100)} %`}
+                      nota={ap.sensores.enviado.bateria.carregando ? 'carregando' : undefined} />
+            )}
+            {ap.sensores.enviado?.giroscopio && (
+              <Medida rotulo="Giroscópio" valor={`${num(ap.sensores.enviado.giroscopio.rotacao, 2)} rad/s`} />
+            )}
+            {ap.sensores.enviado?.barometro && (
+              <Medida rotulo="Barômetro" valor={`${num(ap.sensores.enviado.barometro.hPa, 1)} hPa`} />
+            )}
+            {ap.sensores.enviado?.luz && (
+              <Medida rotulo="Luz" valor={`${num(ap.sensores.enviado.luz.lux, 0)} lx`}
+                      nota={ap.sensores.enviado.luz.lux < 5 ? 'no escuro' : undefined} />
+            )}
+            {ap.sensores.enviado?.passos && (
+              <Medida rotulo="Passos" valor={`${ap.sensores.enviado.passos.passos}`}
+                      nota={ap.sensores.enviado.passos.passos > 0 ? `${ap.sensores.enviado.passos.porMinuto}/min` : 'parado'} />
+            )}
+            {ap.sensores.enviado?.magnetometro && (
+              <Medida rotulo="Campo magnético" valor={`${num(ap.sensores.enviado.magnetometro.uT, 1)} µT`} />
+            )}
+          </Linha>
+          {ap.sensores.ultimo && (
+            <Texto suave tamanho={12}>
+              agora: x {num(ap.sensores.ultimo.x, 2)} · y {num(ap.sensores.ultimo.y, 2)} · z {num(ap.sensores.ultimo.z, 2)} g
+            </Texto>
+          )}
+          <Texto suave tamanho={12}>
+            sensores neste celular: acelerômetro{ap.sensores.outros.giroscopio ? ', giroscópio' : ''}
+            {ap.sensores.outros.passos ? ', passos' : ''}{ap.sensores.outros.barometro ? ', barômetro' : ''}
+            {ap.sensores.outros.magnetometro ? ', magnetômetro' : ''}{ap.sensores.outros.luz ? ', luz' : ''}, bateria
+          </Texto>
+        </Secao>
+      )}
+
       {/* ---------------- segurança (Marco 3) ---------------- */}
-      <Cartao>
-        <Titulo>Segurança</Titulo>
+      <Secao titulo="Segurança" icone="escudo"
+             resumo={ap.recusadas.total || turmaRecusada ? plural(ap.recusadas.total, 'mensagem falsa recusada', 'mensagens falsas recusadas') : 'Nenhuma mensagem falsa recebida'}>
         <Texto tamanho={14}>
-          Canal: TLS (wss) com usuário <Text style={{ fontWeight: '700' }}>{MQTT_USUARIO}</Text>
+          Canal: TLS (wss) com usuário <Text style={{ fontWeight: '600' }}>{MQTT_USUARIO}</Text>
         </Texto>
         {eu && (
           <Texto tamanho={14}>
-            Eu sou <Text style={{ fontWeight: '700' }}>{eu.aluno}</Text> · chave {eu.chavePublica.slice(0, 12)}…
+            Eu sou <Text style={{ fontWeight: '600' }}>{eu.aluno}</Text> · chave {eu.chavePublica.slice(0, 12)}…
           </Texto>
         )}
         <Texto suave tamanho={12}>
           Cada mensagem sai assinada com a chave deste celular e leva o token que a âncora anuncia agora.
           Só aceito estado e avisos assinados pelo servidor.
         </Texto>
-        <Text style={{ color: ap.recusadas.total || turmaRecusada ? c.fora : c.presente, fontWeight: '700', fontSize: 14 }}>
+        <Text style={{ color: ap.recusadas.total || turmaRecusada ? c.fora : c.presente, fontWeight: '600', fontSize: 14 }}>
           {ap.recusadas.total
-            ? `Recusei ${ap.recusadas.total} mensagem(ns) falsa(s) — última: ${ap.recusadas.motivo}`
+            ? `Recusei ${plural(ap.recusadas.total, 'mensagem falsa', 'mensagens falsas')} — última: ${ap.recusadas.motivo}`
             : 'Nenhuma mensagem falsa recebida'}
         </Text>
         <Texto tamanho={14}>
@@ -357,58 +341,68 @@ export default function AulaDoEstudante() {
           {cmd.recusados.total ? ` · recusados: ${cmd.recusados.total} (${cmd.recusados.motivo})` : ''}
         </Texto>
         {!!turmaRecusada && (
-          <Text style={{ color: c.fora, fontWeight: '700', fontSize: 14 }}>Turma recusada: {turmaRecusada}</Text>
+          <Text style={{ color: c.fora, fontWeight: '600', fontSize: 14 }}>Turma recusada: {turmaRecusada}</Text>
         )}
-      </Cartao>
+      </Secao>
 
       {/* ---------------- testes de falha ---------------- */}
       {ativo && (
-        <Cartao>
-          <Titulo>Testes de falha</Titulo>
+        <Secao titulo="Testes de falha" icone="raio"
+               resumo={`enviadas ${ap.envio.sequencia} · guardadas sem rede ${ap.envio.fila}`}>
           <Texto suave tamanho={13}>
             Enviadas: {ap.envio.sequencia} · guardadas sem rede: {ap.envio.fila}
             {ap.envio.descartados ? ` · descartadas: ${ap.envio.descartados}` : ''}
           </Texto>
-          <Linha gap={espaco.m}>
-            <Switch value={ap.redeCaida} onValueChange={ap.alternarRede} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Texto>Simular queda de rede</Texto>
-          </Linha>
+            <Switch value={ap.redeCaida} onValueChange={ap.alternarRede}
+                    accessibilityLabel="Simular queda de rede" hitSlop={12}
+                    trackColor={{ true: c.tinta, false: c.painel }} thumbColor={c.cartao} />
+          </View>
           <Botao
             titulo={`Enviar mensagem ${NOME_ANOMALIA[ap.proximaAnomalia]}`}
             tipo="secundario"
             onPress={() => ap.armarAnomalia()}
           />
-        </Cartao>
+        </Secao>
       )}
 
       {/* ---------------- avisos e histórico ---------------- */}
-      {avisos.length > 0 && (
-        <Cartao>
-          <Titulo>Últimos avisos</Titulo>
+      {(avisos.length > 0 || aulas.length > 0) && (
+        <Secao titulo="Histórico" icone="relogio"
+               resumo={`${plural(aulas.length, 'aula', 'aulas')} neste aparelho · ${plural(avisos.length, 'aviso', 'avisos')}`}>
+          {aulas.map((a) => (
+            <View key={a.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+                                      paddingVertical: 6, borderTopWidth: 1, borderTopColor: c.borda }}>
+              <Texto tamanho={14}>
+                {new Date(a.encerrada_em).toLocaleDateString('pt-BR')} {new Date(a.encerrada_em).toTimeString().slice(0, 5)}
+              </Texto>
+              <Etiqueta texto={`${num(a.percentual)} %`}
+                        ponto={a.percentual >= PRESENCA_MINIMA ? c.pontoPresente : c.pontoFora} />
+            </View>
+          ))}
           {avisos.map((a) => (
             <Texto key={a.aviso_id} tamanho={14}>
               <Text style={{ color: c.suave }}>{new Date(a.recebido_em).toTimeString().slice(0, 5)}  </Text>
               {a.texto}
             </Texto>
           ))}
-        </Cartao>
-      )}
-      {aulas.length > 0 && (
-        <Cartao>
-          <Titulo>Aulas registradas neste aparelho</Titulo>
-          {aulas.map((a) => (
-            <Texto key={a.id} tamanho={14}>
-              {new Date(a.encerrada_em).toLocaleDateString('pt-BR')} {new Date(a.encerrada_em).toTimeString().slice(0, 5)} —{' '}
-              <Text style={{ color: a.percentual >= PRESENCA_MINIMA ? c.presente : c.fora, fontWeight: '700' }}>
-                {num(a.percentual)} %
-              </Text>
-            </Texto>
-          ))}
-        </Cartao>
+        </Secao>
       )}
 
       <Botao titulo="Sair da turma" tipo="perigo" onPress={sair} />
     </Tela>
+  );
+}
+
+function Medida({ rotulo, valor, nota }: { rotulo: string; valor: string; nota?: string }) {
+  const c = useCores();
+  return (
+    <View style={{ backgroundColor: c.painel, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 10, minWidth: 132, gap: 2 }}>
+      <Text style={{ color: c.suave, fontSize: 12 }}>{rotulo}</Text>
+      <Text style={{ color: c.texto, fontSize: 17, fontWeight: '500', fontVariant: ['tabular-nums'] }}>{valor}</Text>
+      {nota && <Text style={{ color: c.suave, fontSize: 12 }}>{nota}</Text>}
+    </View>
   );
 }
 
@@ -420,62 +414,83 @@ function Situacao({ c, ativo, ap, aula, prox }: {
     const e = ap.estado;
     return (
       <Cartao>
-        <Titulo>Sem aula agora</Titulo>
+        <Painel estilo={{ paddingVertical: espaco.xl }}>
+          <Text style={{ color: c.suave, fontSize: 13 }}>Sem aula agora</Text>
+          <Text style={{ color: c.texto, fontSize: 30, lineHeight: 34, fontWeight: '500', letterSpacing: -1 }}>
+            {prox ? `${DIAS[prox.getDay()]}, ${prox.toTimeString().slice(0, 5)}` : 'Sem horário na grade'}
+          </Text>
+          {prox && <Texto suave>{prox.toLocaleDateString('pt-BR')}</Texto>}
+        </Painel>
         {e?.encerrada && (
-          <Texto>
-            Última aula: {num(e.percentual)} % —{' '}
-            {e.percentual >= PRESENCA_MINIMA ? 'presença registrada' : `abaixo de ${PRESENCA_MINIMA} %`}
-          </Texto>
+          <Linha gap={6}>
+            <Etiqueta texto={`Última aula: ${num(e.percentual)} %`}
+                      ponto={e.percentual >= PRESENCA_MINIMA ? c.pontoPresente : c.pontoFora} />
+            <Etiqueta texto={e.percentual >= PRESENCA_MINIMA ? 'presença registrada' : `abaixo de ${PRESENCA_MINIMA} %`} />
+          </Linha>
         )}
-        <Texto suave>
-          {prox ? `Próxima: ${DIAS[prox.getDay()]}, ${prox.toLocaleDateString('pt-BR')} às ${prox.toTimeString().slice(0, 5)}. `
-                : 'Nenhum horário na grade desta turma. '}
-          O app começa a contar sozinho quando a aula começar — deixe-o aberto.
-        </Texto>
+        <Texto suave tamanho={13}>O app começa a contar sozinho quando a aula começar. Deixe-o aberto.</Texto>
       </Cartao>
     );
   }
 
   const restante = aula ? Math.max(0, Math.round((aula.fimMs - ap.agora) / 1000)) : 0;
   const rodape = aula?.tipo === 'demonstracao'
-    ? `Aula de demonstração · termina em ${restante} s`
+    ? `Demonstração · termina em ${restante} s`
     : `Aula até ${aula && new Date(aula.fimMs).toTimeString().slice(0, 5)}`;
 
   if (!ap.estadoValido || !ap.estado) {
     return (
       <Cartao>
-        <Titulo>{ap.redeCaida ? 'Sem rede' : 'Esperando o servidor…'}</Titulo>
-        <Texto suave>
-          {ap.redeCaida
-            ? `As medições ficam guardadas (${ap.envio.fila}) e seguem quando a rede voltar.`
-            : 'As medições estão sendo enviadas. Se nada aparecer, confira se o servidor está rodando.'}
-        </Texto>
-        <Texto suave tamanho={13}>{rodape}</Texto>
+        <Painel estilo={{ paddingVertical: espaco.xl }}>
+          <Text style={{ color: c.texto, fontSize: 26, fontWeight: '500', letterSpacing: -0.8 }}>
+            {ap.redeCaida ? 'Sem rede' : 'Esperando o servidor…'}
+          </Text>
+          <Texto suave>
+            {ap.redeCaida
+              ? `As medições ficam guardadas (${ap.envio.fila}) e seguem quando a rede voltar.`
+              : 'As medições estão sendo enviadas. Se nada aparecer, confira se o servidor está rodando.'}
+          </Texto>
+        </Painel>
+        <Linha><Etiqueta texto={rodape} /></Linha>
       </Cartao>
     );
   }
 
   const e = ap.estado;
-  const cor = e.estado === 'PRESENTE' ? c.presente : e.estado === 'AUSENCIA_TOLERADA' ? c.tolerancia : c.fora;
+  const pausa = e.estado === 'PAUSA_PROGRAMADA';
+  const ponto = e.estado === 'PRESENTE' ? c.pontoPresente : e.estado === 'AUSENCIA_TOLERADA' || pausa ? c.pontoTolerancia : c.pontoFora;
   const titulo = e.encerrada ? 'Aula encerrada'
-    : e.estado === 'PRESENTE' ? 'Na sala — contando'
-    : e.estado === 'AUSENCIA_TOLERADA' ? 'Fora da sala — usando a tolerância'
-    : e.acumuladoS > 0 ? 'Fora — este tempo não conta' : 'Ainda não entrou na sala';
+    : pausa ? (e.pausaAteMs ? `Intervalo até ${new Date(e.pausaAteMs).toLocaleTimeString('pt-BR')}` : 'Intervalo')
+    : e.estado === 'PRESENTE' ? 'Na sala, contando'
+    : e.estado === 'AUSENCIA_TOLERADA' && e.margemRestanteS ? `Volte para a sala: ${num(e.margemRestanteS, 0)} s de margem`
+    : e.estado === 'AUSENCIA_TOLERADA' ? 'Fora da sala, usando a tolerância'
+    : e.acumuladoS > 0 ? 'Fora: este tempo não conta' : 'Ainda não entrou na sala';
   return (
-    <Cartao estilo={{ borderColor: cor, borderWidth: 2 }}>
-      <Text style={{ color: cor, fontSize: 20, fontWeight: '800' }}>{titulo}</Text>
-      <Text style={[estilos.numeroGrande, { color: c.texto }]}>{num(e.percentual)} %</Text>
-      <View style={{ height: 10, borderRadius: 5, backgroundColor: c.borda, overflow: 'hidden' }}>
-        <View style={{ width: `${Math.min(100, e.percentual)}%`, height: '100%', backgroundColor: cor }} />
-        <View style={{ position: 'absolute', left: `${PRESENCA_MINIMA}%`, top: 0, bottom: 0, width: 2, backgroundColor: c.texto }} />
+    <Cartao>
+      <Linha gap={6}>
+        <Etiqueta texto={titulo} ponto={ponto} />
+        <Etiqueta texto={rodape} />
+      </Linha>
+      <Painel estilo={{ gap: espaco.m, paddingVertical: espaco.l }}>
+        <Text style={{ color: c.suave, fontSize: 13 }}>Presença nesta aula</Text>
+        <Text style={[estilos.numeroGrande, { color: c.texto }]}>{num(e.percentual)} %</Text>
+        <View style={{ height: 8, borderRadius: 4, backgroundColor: c.cartao, overflow: 'hidden' }}>
+          <View style={{ width: `${Math.min(100, e.percentual)}%`, height: '100%', backgroundColor: c.tinta, borderRadius: 4 }} />
+          <View style={{ position: 'absolute', left: `${PRESENCA_MINIMA}%`, top: 0, bottom: 0, width: 2, backgroundColor: ponto }} />
+        </View>
+        <Texto suave tamanho={13}>
+          Contou {num(e.acumuladoS, 1)} s de {num(e.tempoAulaS, 1)} s · precisa de {PRESENCA_MINIMA} %
+        </Texto>
+        {pausa && (
+          <Texto suave tamanho={13}>
+            O professor liberou a turma: no intervalo o tempo fica parado para todos, sem gastar a tolerância.
+          </Texto>
+        )}
+      </Painel>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+        <Texto suave tamanho={14}>Tolerância restante</Texto>
+        <Text style={{ color: c.texto, fontSize: 17, fontWeight: '500' }}>{num(e.orcamentoRestanteS, 1)} s</Text>
       </View>
-      <Texto suave tamanho={13}>
-        Contou {num(e.acumuladoS, 1)} s de {num(e.tempoAulaS, 1)} s de aula · precisa de {PRESENCA_MINIMA} %
-      </Texto>
-      <Texto>
-        Tolerância restante: <Text style={{ fontWeight: '700' }}>{num(e.orcamentoRestanteS, 1)} s</Text>
-      </Texto>
-      <Texto suave tamanho={13}>{rodape}</Texto>
     </Cartao>
   );
 }

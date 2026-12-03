@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.conta.desafio.v1.schema.json",
+  "title": "presenca.conta.desafio.v1",
+  "description": "Servidor -> app (conta/resposta/<pedidoId>): sal da conta (falso e estável se o e-mail não existe) e nonce de uso único. Assinado pelo servidor.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "pedidoId",
+    "sal",
+    "nonce",
+    "scrypt"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.conta.desafio.v1"
+    },
+    "pedidoId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16,32}$"
+    },
+    "sal": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "nonce": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$"
+    },
+    "scrypt": {
+      "type": "object",
+      "required": [
+        "n",
+        "r",
+        "p",
+        "dklen"
+      ],
+      "properties": {
+        "n": {
+          "type": "integer"
+        },
+        "r": {
+          "type": "integer"
+        },
+        "p": {
+          "type": "integer"
+        },
+        "dklen": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

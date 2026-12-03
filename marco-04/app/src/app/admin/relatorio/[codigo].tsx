@@ -1,8 +1,9 @@
 /**
  * Relatório de presença da turma e CHAMADA (atuador) — Marco 4, tela do professor.
  *
- * - O relatório chega do servidor (presenca.relatorio.v1, retido e assinado):
- *   aula em andamento ao vivo e as anteriores, com exportação em CSV.
+ * - O relatório chega do servidor retido, assinado e SELADO para a chave deste
+ *   celular (presenca.relatorio.selado.v1): só o professor dono da turma o
+ *   recebe e abre. Aula em andamento ao vivo e as anteriores, com CSV.
  * - Em cada estudante, o professor manda uma operação ao celular dele
  *   (vibrar, chamar, lanterna), assinada com a chave deste celular (a mesma
  *   que assina a turma, fixada no celular do estudante no pareamento).
@@ -18,10 +19,11 @@ import { montarComando, type TipoComando } from '@/lib/comandos';
 import { CHAVE_PUBLICA_SERVIDOR, SALA_PADRAO, topicos } from '@/lib/config';
 import { minhaIdentidade } from '@/lib/identidade';
 import { mqtt } from '@/lib/mqtt';
-import { abrirRelatorio, relatorioCsv, resultadoDe, type AulaNoRelatorio, type Relatorio } from '@/lib/relatorio';
+import { abrirRelatorioSelado, relatorioCsv, resultadoDe, type AulaNoRelatorio, type Relatorio } from '@/lib/relatorio';
 import { adminLiberado } from '@/lib/sessao-admin';
 import { Botao, Cartao, Chip, IndicadorConexao, Linha, Tela, Texto, Titulo } from '@/ui/componentes';
 import { espaco, useCores } from '@/ui/tema';
+import { plural } from '@/lib/plural';
 
 const num = (x: number, casas = 0) => x.toFixed(casas).replace('.', ',');
 const ROTULO: Record<TipoComando, string> = { vibrar: 'Vibrar', chamar: 'Chamar', lanterna: 'Lanterna' };
@@ -48,11 +50,16 @@ export default function RelatorioDaTurma() {
   const sala = SALA_PADRAO;
 
   useEffect(() => {
-    const pararRel = mqtt.assinar(topicos.relatorio(codigo), (topico, texto) => {
-      if (!texto) return;
-      const r = abrirRelatorio(topico, texto, CHAVE_PUBLICA_SERVIDOR, codigo);
-      if (r.ok) setRel(r.relatorio);
-      else setRecusado(r.motivo);
+    let pararRel = () => {};
+    let ativo = true;
+    minhaIdentidade().then((eu) => {
+      if (!ativo) return;
+      pararRel = mqtt.assinar(topicos.relatorio(codigo, eu.aluno), (topico, texto) => {
+        if (!texto) return;
+        const r = abrirRelatorioSelado(topico, texto, CHAVE_PUBLICA_SERVIDOR, codigo, eu.aluno, eu.privada);
+        if (r.ok) setRel(r.relatorio);
+        else setRecusado(r.motivo);
+      });
     });
     // Confirmações dos celulares: cada uma assinada pelo estudante que diz ser.
     const pararAck = mqtt.assinar(topicos.comandoAckTodos(sala), (topico, texto) => {
@@ -64,7 +71,7 @@ export default function RelatorioDaTurma() {
         ? { ...e, [ack.comandoId]: { ...e[ack.comandoId], resultado: ack.resultado, detalhe: ack.detalhe, em: Date.now() } }
         : e));
     });
-    return () => { pararRel(); pararAck(); };
+    return () => { ativo = false; pararRel(); pararAck(); };
   }, [codigo, sala]);
 
   if (!adminLiberado()) return <Redirect href="/admin" />;
@@ -105,7 +112,8 @@ export default function RelatorioDaTurma() {
         <Cartao>
           <Titulo>Esperando o relatório do servidor…</Titulo>
           <Texto suave>
-            O servidor publica o relatório desta turma assim que algum estudante manda o primeiro heartbeat.
+            Ele chega assim que algum estudante manda o primeiro heartbeat, cifrado só para este celular
+            (a turma precisa estar na sua conta: as que você publica daqui já ficam).
             {recusado ? ` Recusei uma versão: ${recusado}.` : ''}
           </Texto>
         </Cartao>
@@ -113,7 +121,7 @@ export default function RelatorioDaTurma() {
       {rel && (
         <>
           <Texto suave tamanho={13}>
-            Atualizado às {new Date(rel.geradoEmMs).toTimeString().slice(0, 8)} · assinado pelo servidor ✓
+            Atualizado às {new Date(rel.geradoEmMs).toTimeString().slice(0, 8)} · assinado pelo servidor e cifrado só para este celular ✓
           </Texto>
           <Linha gap={6}>
             {rel.aulas.slice(0, 6).map((a, i) => (
@@ -130,12 +138,13 @@ export default function RelatorioDaTurma() {
         <Cartao>
           <Titulo>{aula.emAndamento ? 'Aula em andamento' : 'Aula encerrada'}</Titulo>
           <Texto suave tamanho={13}>
-            {aula.alunos.length} estudante(s) · {aula.alunos.filter((x) => x.aprovado).length} com presença
+            {plural(aula.alunos.length, 'estudante', 'estudantes')} · {aula.alunos.filter((x) => x.aprovado).length} com presença
             {aula.emAndamento ? ' até agora' : ''}
           </Texto>
           {aula.alunos.map((x) => {
             const envio = ultimoEnvio(x.aluno);
-            const cor = x.estado === 'PRESENTE' ? c.presente : x.estado === 'AUSENCIA_TOLERADA' ? c.tolerancia : c.fora;
+            const cor = x.estado === 'PRESENTE' ? c.presente
+              : x.estado === 'AUSENCIA_TOLERADA' || x.estado === 'PAUSA_PROGRAMADA' ? c.tolerancia : c.fora;
             return (
               <View key={x.aluno} style={{ borderTopWidth: 1, borderTopColor: c.borda, paddingTop: espaco.s, gap: 4 }}>
                 <Text style={{ color: c.texto, fontSize: 16, fontWeight: '700' }}>
@@ -143,7 +152,7 @@ export default function RelatorioDaTurma() {
                 </Text>
                 <Text style={{ color: cor, fontWeight: '700' }}>
                   {num(x.percentual)} % · {resultadoDe(x)}
-                  {aula.emAndamento ? ` · agora: ${x.estado === 'PRESENTE' ? 'na sala' : x.estado === 'AUSENCIA_TOLERADA' ? 'fora (tolerância)' : 'fora'}` : ''}
+                  {aula.emAndamento ? ` · agora: ${x.estado === 'PRESENTE' ? 'na sala' : x.estado === 'AUSENCIA_TOLERADA' ? 'fora (tolerância)' : x.estado === 'PAUSA_PROGRAMADA' ? 'intervalo' : 'fora'}` : ''}
                 </Text>
                 <Texto suave tamanho={12}>
                   {x.nome ? `${x.aluno} · ` : ''}dentro {num(x.dentroS)} s · perdoado {num(x.perdoadoS)} s · {x.mensagens} mensagens

@@ -12,7 +12,8 @@ dentro da pasta `marco-04`.
 | JDK (Temurin) | 17 | só para **gerar o APK** |
 | Android SDK | platform 36, build-tools 36, NDK 27 (em `C:\Android\sdk`) | só para **gerar o APK** |
 | Bluetooth | o do notebook | âncora `anc-pc-1` |
-| Arduino IDE 2 (ou `arduino-cli`) | com o pacote "esp32" da Espressif | só para a extensão com ESP32 (não usada no Marco 4) |
+| Placa ESP32 com driver USB (CP210x ou CH340) | DOIT DevKit V1, chip CP2102 | âncora `anc-pc-2` |
+| Arduino IDE 2 (ou `arduino-cli`) | pacote "esp32" da Espressif **3.3.13** (a 4.0 não serve) | gravar a âncora ESP32 (`anc-pc-2`) |
 
 O **banco não exige instalação**: o script do passo 3 baixa um PostgreSQL portátil.
 Docker é opcional. Bibliotecas Python: `paho-mqtt 2`, `cryptography`, `jsonschema`, `psycopg 3`
@@ -98,12 +99,13 @@ e segundo plano, precisam do APK).
 **anc-pc-1 — o notebook:** Bluetooth ligado e `cd ancora ; python ancora.py`. Deve aparecer
 `rádio: TRANSMITINDO` e um token novo a cada 12 s.
 
-**Extensão (fora do Marco 4) — anc-pc-2 numa ESP32 DOIT DevKit V1:** veja
-[`esp32-ancora/LEIA-ME.md`](esp32-ancora/LEIA-ME.md); acrescente `"anc-pc-2": [3, 0]` em
-`servidor/config.exemplo.json → sala.ancoras` e `'anc-pc-2'` em `SALAS` (`app/src/lib/config.ts`).
-Em resumo: Wi-Fi em `segredos.json` → `python configurar.py` → abrir
-`esp32-ancora\esp32-ancora.ino` no Arduino IDE, placa **DOIT ESP32 DEVKIT V1** → gravar.
-Ligada numa tomada USB qualquer, ela pega a hora por NTP e começa a anunciar.
+**anc-pc-2 — a ESP32 DOIT DevKit V1:** já está na sala do servidor
+(`servidor/config.exemplo.json → sala.ancoras`, posição `[3, 0]`) e em `SALAS`
+(`app/src/lib/config.ts`). Para gravar, veja [`esp32-ancora/LEIA-ME.md`](esp32-ancora/LEIA-ME.md).
+Em resumo: Wi-Fi de **2,4 GHz** em `segredos.json` → `python configurar.py` → gravar
+`esp32-ancora\esp32-ancora.ino` como **ESP32 Dev Module** com partição **Huge APP**.
+Ligada numa tomada USB qualquer, ela pega a hora por NTP e começa a anunciar. No app, a
+área do administrador mostra as duas âncoras: **calibre cada uma a 1 m**.
 
 ## 6. Subir tudo
 
@@ -126,7 +128,9 @@ celular → painel no navegador. A janela do servidor deve mostrar `Conectado ao
 
 1. Criar a turma → **Publicar para os estudantes**. O app mostra o código e o QR da turma.
 2. **Calibrar a 1 m** cada âncora: fique a 1 m dela por 8 s.
-3. **Iniciar aula agora**. Na demonstração, a aula de 50 min dura 2 min.
+3. **Iniciar aula agora**. Na demonstração, a noite (18:50 às 22:00, intervalo às 20:20) dura 228 s;
+   o intervalo entra sozinho aos 108 s, e o botão **Iniciar intervalo / Retomar aula** adianta ou estende.
+   O mapa ao vivo fica no painel, aba **Ao vivo**.
 4. **No navegador, o painel** (http://127.0.0.1:8090/): relatório de cada aula, sensores,
    **Vibrar / Chamar / Lanterna** por aluno, histórico, exportar CSV, imprimir em PDF e apagar os
    dados de um aluno (LGPD). O app também tem a tela Relatório, com CSV.
@@ -138,7 +142,7 @@ uma vez e ligar **Continuar contando com a tela apagada**.
 
 ```powershell
 cd ataques
-python celulares.py 2 --ws                  # 2 celulares simulados numa aula de 2 min
+python celulares.py 3 --ws                  # 3 celulares simulados andando na noite de 228 s
 python celulares.py 1 --turma ABC234 --ws   # 1 simulado NA AULA que o professor iniciou no app
 python celulares.py --limpar --ws   # se sobrar cadastro simulado no broker
 ```
@@ -146,8 +150,8 @@ python celulares.py --limpar --ws   # se sobrar cadastro simulado no broker
 ## 8. Conferir
 
 ```powershell
-cd servidor ; python -m pytest testes -q     # 97 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
-cd ..\app ; npm test                          # 41 pass
+cd servidor ; python -m pytest testes -q     # 142 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
+cd ..\app ; npm test                          # 54 pass
 ```
 
 ## Problemas comuns
@@ -164,3 +168,5 @@ cd ..\app ; npm test                          # 41 pass
 | servidor recusa tudo com TOKEN VENCIDO | relógio do notebook errado: Configurações → Hora → Sincronizar agora |
 | app para de mandar com a tela apagada | ligar **Continuar contando com a tela apagada** e tirar o app da economia de bateria do Android |
 | `gerar-apk.ps1` com erro estranho | apague `C:\presenca-m4\android` e rode de novo |
+| testes de PostgreSQL pulados com o banco ligado; `python -c "import psycopg"` diz "Uma política de Controle de Aplicativo bloqueou este arquivo" | o Controle Inteligente de Aplicativos do Windows bloqueou a DLL do `psycopg[binary]`. O servidor contorna sozinho se o banco portátil estiver em `C:\presenca-pg` (usa a `libpq` dele); com o banco em outro lugar, defina `PRESENCA_LIBPQ` com a pasta `bin` do PostgreSQL |
+| servidor: "O broker RECUSOU a assinatura de …" | o EMQX gratuito aceita até 10 assinaturas por conexão; não acrescente tópicos ao servidor sem juntar filtros |

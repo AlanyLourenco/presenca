@@ -1,5 +1,5 @@
 """
-Projeto Presenca - Marco 2
+Projeto Presenca - nascido no Marco 2, usado igual nos Marcos 3 e 4
 Nucleo da permanencia: localizacao e maquina de estados.
 
 Modulo puro, sem rede e sem relogio. Recebe o log de heartbeats e devolve o
@@ -16,8 +16,8 @@ Duas regras do projeto tecnico (secao 6) moldam o desenho:
   2. O orcamento de ausencia e POR SESSAO, nao por evento.
 
 Tempos: todas as duracoes de projeto sao escritas em valores reais (30 s,
-15 min...) e divididas por `escala`. Com escala 30, a aula de 50 min vira
-100 s de demonstracao. Assim os numeros do codigo continuam sendo os numeros
+15 min...) e divididas por `escala`. No Marco 4 a escala e 50: a noite de
+18:50 as 22:00 vira 228 s de demonstracao e a tolerancia de 15 min, 18 s. Assim os numeros do codigo continuam sendo os numeros
 do projeto.
 """
 
@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 FORA = "FORA"
 PRESENTE = "PRESENTE"
 AUSENCIA_TOLERADA = "AUSENCIA_TOLERADA"
+PAUSA = "PAUSA_PROGRAMADA"     # intervalo do professor: congela todo mundo
 
 # Classificacao de cada heartbeat
 DENTRO, FORA_DA_SALA, NEUTRO = "dentro", "fora", "neutro"
@@ -56,6 +57,13 @@ class Parametros:
     requalificacao_s: float = 30 * 60       # min(30 min, tempo restante)
     duracao_aula_s: float = 50 * 60         # aula-hora
     presenca_minima: float = 0.75           # 37,5 de 50 min
+    # Intervalo da agenda (entrega final). A "aula" pode ser a noite inteira
+    # (18:50 -> 22:00, intervalo de 10 min as 20:20). Durante o intervalo o
+    # tempo nao conta para ninguem: nem presenca, nem tolerancia. Depois dele,
+    # quem esta fora tem `margem_volta_s` para voltar antes de gastar tolerancia.
+    intervalo_inicio_s: float = 0.0         # quanto depois do inicio da aula
+    intervalo_s: float = 0.0                # 0 = sem intervalo
+    margem_volta_s: float = 5 * 60
 
     @classmethod
     def de_config(cls, cfg):
@@ -78,6 +86,15 @@ class Parametros:
     def requalificacao(self): return self.t(self.requalificacao_s)
     @property
     def duracao_aula(self): return self.t(self.duracao_aula_s)
+    @property
+    def margem_volta(self): return self.t(self.margem_volta_s)
+
+    def pausas_da_agenda(self):
+        """[(inicio, fim)] em segundos desde o inicio da aula, ja comprimidos."""
+        if self.intervalo_s <= 0:
+            return []
+        a = self.t(self.intervalo_inicio_s)
+        return [(a, a + self.t(self.intervalo_s))]
 
 
 # ---------------------------------------------------------------------------
@@ -197,16 +214,24 @@ class Resultado:
     encerrada: bool = False
     avisos: list = field(default_factory=list)
     transicoes: list = field(default_factory=list)   # (t, de, para, porque)
+    tempo_aula_s: float = None       # duracao da aula sem os intervalos (o denominador)
+    margem_restante_s: float = 0.0   # depois do intervalo: quanto falta para a tolerancia voltar a correr
 
     @property
     def acumulado_s(self):
         return self.presenca_s + self.ausencia_creditada_s
 
+    def denominador(self, p):
+        return self.tempo_aula_s if self.tempo_aula_s else p.duracao_aula
+
     def percentual(self, p):
-        return 100.0 * self.acumulado_s / p.duracao_aula
+        return 100.0 * self.acumulado_s / self.denominador(p)
+
+    def aprovado(self, p):
+        return self.acumulado_s >= p.presenca_minima * self.denominador(p)
 
 
-def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
+def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0, pausas=None, ate=None):
     """Refaz a sessao inteira a partir do log.
 
     log: lista de (t, classe) - t em segundos da linha do tempo, classe de
@@ -217,6 +242,13 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
          heartbeat ate la - o celular que parou de falar (app fechado,
          bateria, rede). Depois de `silencio_s` sem mensagem o aluno conta
          como fora da sala: sem mensagem nao ha prova de presenca.
+    pausas: intervalos [(inicio, fim)] em segundos desde o inicio da aula; fim
+         None = intervalo ainda aberto. None = o da agenda (p.pausas_da_agenda).
+         Durante a pausa ninguem acumula nem gasta tolerancia; na volta, quem
+         esta na sala volta a PRESENTE e quem esta fora tem a margem de volta.
+    ate: (opcional, segundos desde o inicio da aula) aplica tambem as fronteiras
+         de intervalo ate este instante, mesmo sem heartbeat depois delas - o
+         professor apertou o botao entre dois heartbeats.
 
     Retorna um Resultado com o estado no ultimo instante observado.
     """
@@ -231,6 +263,18 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
 
     t0 = eventos[0][0] if inicio is None else inicio
     fim_aula = t0 + p.duracao_aula
+    if pausas is None:
+        pausas = p.pausas_da_agenda()
+    fronteiras = []          # (instante, "entra" | "sai") das pausas, em ordem
+    for a, b in sorted(pausas, key=lambda x: x[0]):
+        if t0 + a >= fim_aula:
+            continue
+        fronteiras.append((t0 + a, "entra"))
+        if b is not None and t0 + b < fim_aula:
+            fronteiras.append((t0 + b, "sai"))
+    antes_da_pausa = None
+    inicio_pausa = None
+    ultima_fronteira = None
 
     estado = FORA
     corrida_classe, corrida_inicio = None, None   # condicao sustentada em curso
@@ -276,9 +320,49 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
             mudar(quando, FORA, "orcamento de ausencia esgotado")
             ausencia_inicio = None
 
+    def entrar_pausa(a):
+        """Intervalo: fecha a presenca ou a ausencia em curso no instante a."""
+        nonlocal entrada, ausencia_inicio, usada, antes_da_pausa, inicio_pausa
+        if estado == AUSENCIA_TOLERADA:
+            checar_orcamento(a)                # pode ter esgotado antes do intervalo
+        if estado == PRESENTE:
+            r.presenca_s += a - entrada
+            entrada = None
+        elif estado == AUSENCIA_TOLERADA:
+            usada += max(0.0, a - ausencia_inicio)
+            ausencia_inicio = None
+        antes_da_pausa, inicio_pausa = estado, a
+        mudar(a, PAUSA, "intervalo")
+
+    def sair_pausa(b):
+        """Fim do intervalo: quem esta na sala volta a contar; quem esta fora
+        tem a margem antes de gastar tolerancia."""
+        nonlocal entrada, ausencia_inicio, pendente
+        if pendente:                           # o relogio da requalificacao parou junto
+            pendente = (pendente[0], min(pendente[1] + (b - inicio_pausa), fim_aula))
+        if corrida_classe == DENTRO:
+            entrada = b
+            mudar(b, PRESENTE, "fim do intervalo, na sala")
+        elif antes_da_pausa in (PRESENTE, AUSENCIA_TOLERADA) and usada < p.orcamento:
+            ausencia_inicio = b + p.margem_volta
+            mudar(b, AUSENCIA_TOLERADA, "fim do intervalo, ainda fora (margem de volta)")
+        else:
+            mudar(b, FORA, "fim do intervalo, fora")
+
+    def cruzar_fronteiras(limite):
+        nonlocal ultima_fronteira
+        while fronteiras and fronteiras[0][0] <= limite:
+            quando, tipo = fronteiras.pop(0)
+            ultima_fronteira = quando
+            if tipo == "entra" and estado != PAUSA:
+                entrar_pausa(quando)
+            elif tipo == "sai" and estado == PAUSA:
+                sair_pausa(quando)
+
     for t, classe in eventos:
         if t > fim_aula:
             break
+        cruzar_fronteiras(t)
 
         # condicao sustentada: neutro interrompe qualquer corrida
         if classe != corrida_classe:
@@ -292,7 +376,7 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
 
         sustentada = classe != NEUTRO and t - corrida_inicio >= p.persistencia
 
-        if not sustentada:
+        if not sustentada or estado == PAUSA:
             continue
 
         if estado == FORA and classe == DENTRO:
@@ -315,16 +399,21 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
 
         elif estado == AUSENCIA_TOLERADA and classe == DENTRO:
             retorno = corrida_inicio
-            duracao = retorno - ausencia_inicio
+            # voltou ainda na margem do intervalo: nao gastou nada
+            duracao = max(0.0, retorno - ausencia_inicio)
             usada += duracao
             requalifica = retorno + min(p.requalificacao, fim_aula - retorno)
-            pendente = (duracao, requalifica)
+            pendente = (duracao, requalifica) if duracao > 0 else pendente
             ausencia_inicio = None
             entrada = retorno
             mudar(retorno, PRESENTE, "retornou dentro do orcamento")
 
     # --- fechamento no ultimo instante observado ---
+    if ate is not None:
+        cruzar_fronteiras(min(t0 + ate, fim_aula))
     agora = min(eventos[-1][0], fim_aula)
+    if ultima_fronteira is not None and ultima_fronteira > agora:
+        agora = ultima_fronteira
     r.encerrada = eventos[-1][0] >= fim_aula
     checar_orcamento(corrida_inicio if corrida_classe == DENTRO else agora)
 
@@ -343,8 +432,9 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
     if pendente:
         r.provisorio_s += pendente[0]
     if estado == AUSENCIA_TOLERADA:
-        r.provisorio_s += agora - ausencia_inicio
-        usada_agora = usada + (agora - ausencia_inicio)
+        r.provisorio_s += max(0.0, agora - ausencia_inicio)
+        usada_agora = usada + max(0.0, agora - ausencia_inicio)
+        r.margem_restante_s = max(0.0, ausencia_inicio - agora)
     else:
         usada_agora = usada
 
@@ -352,6 +442,13 @@ def calcular(log, p, inicio=None, fechar_em=None, silencio_s=10.0):
         # quem saiu no fim soma o que assistiu: ausencia em curso nao e creditada
         r.provisorio_s = 0.0
         avisar(FIM_DA_AULA, fim_aula)
+
+    # denominador: a aula sem os intervalos (o aberto conta ate agora)
+    em_pausa = 0.0
+    for a, b in pausas:
+        fim = min(agora if b is None else t0 + b, fim_aula)
+        em_pausa += max(0.0, fim - (t0 + a))
+    r.tempo_aula_s = p.duracao_aula - em_pausa if em_pausa else None
 
     r.estado = estado
     r.agora = round(agora - t0, 3)

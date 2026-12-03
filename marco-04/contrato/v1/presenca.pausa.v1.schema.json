@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/AlanyLourenco/presenca/contrato/v1/presenca.pausa.v1.schema.json",
+  "title": "presenca.pausa.v1",
+  "description": "Botão de intervalo do app do professor, em .../pausa/<turma>, assinado pela chave do aparelho que entrou com a conta de professor. O servidor só aceita se a conta tiver a turma. Durante o intervalo ninguém acumula presença nem gasta tolerância.",
+  "type": "object",
+  "required": [
+    "eventType",
+    "aluno",
+    "turma",
+    "acao",
+    "emitidoEmMs"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "eventType": {
+      "const": "presenca.pausa.v1"
+    },
+    "aluno": {
+      "type": "string",
+      "description": "Pseudônimo do aparelho do professor (a chave que assinou)."
+    },
+    "deviceId": {
+      "type": "string"
+    },
+    "turma": {
+      "type": "string",
+      "pattern": "^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$"
+    },
+    "acao": {
+      "enum": [
+        "iniciar",
+        "retomar"
+      ]
+    },
+    "emitidoEmMs": {
+      "type": "integer"
+    }
+  }
+}

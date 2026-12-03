@@ -5,7 +5,7 @@ SEGURANCA: quem fala, e se a mensagem e de quem diz ser.
 Tres camadas, de fora para dentro:
 
   1. Canal cifrado (TLS) e autenticacao MQTT (usuario e senha por papel) -
-     ficam no broker HiveMQ Cloud; aqui so se le a credencial (segredos.json).
+     ficam no broker (EMQX Cloud); aqui so se le a credencial (segredos.json).
   2. Identidade do dispositivo - cada aparelho tem um par de chaves Ed25519.
      Toda mensagem vai num envelope assinado (seguranca.envelope.v1). O
      pseudonimo do aluno e DERIVADO da chave publica: ninguem consegue falar
@@ -38,7 +38,7 @@ TOKEN_BYTES = 4              # cabe no anuncio Bluetooth junto com "PRS1" e o nu
 # do notebook um pouco adiantado). Heartbeat que ficou na fila sem rede chega
 # atrasado de verdade: para ele se aceita voltar ATRASO_FILA_JANELAS janelas.
 JANELAS_AO_VIVO = 1
-ATRASO_FILA_JANELAS = 31      # Marco 4: 31 x 12 s = 6,2 min > 6 min de fila no app (72 x 5 s)
+ATRASO_FILA_JANELAS = 31      # 31 x 12 s = 6,2 min > 6 min de fila no app (360 heartbeats x 1 s)
 
 
 # ---------------------------------------------------------------------------
@@ -175,3 +175,110 @@ def token_valido(segredo_hex, ancora, token, agora_s=None, atras=JANELAS_AO_VIVO
 
 def novo_segredo():
     return secrets.token_hex(32)
+
+
+# ---------------------------------------------------------------------------
+# Conta de professor criada pelo APP: o resumo da senha chega cifrado para a
+# chave do servidor (app/src/lib/cifra-conta.ts). A chave Ed25519 do servidor
+# vira X25519 (sha512(semente)[:32]) e o segredo comum e o mesmo que o app
+# calculou sobre a curva de Edwards.
+# ---------------------------------------------------------------------------
+def abrir_resumo(chave_privada, efemera_hex, cifra_hex, etiqueta_hex):
+    """Devolve o resumo (hex) ou levanta Recusa se a etiqueta nao confere."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    try:
+        efemera, cifra, etiqueta = (bytes.fromhex(x) for x in (efemera_hex, cifra_hex, etiqueta_hex))
+    except (ValueError, TypeError):
+        raise Recusa("CIFRA INVÁLIDA", "campos que não são hex")
+    if len(efemera) != 32 or len(cifra) != 32 or len(etiqueta) != 32:
+        raise Recusa("CIFRA INVÁLIDA", "tamanhos errados")
+    semente = chave_privada.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                                          serialization.NoEncryption())
+    x = X25519PrivateKey.from_private_bytes(hashlib.sha512(semente).digest()[:32])
+    try:
+        segredo = x.exchange(X25519PublicKey.from_public_bytes(efemera))
+    except ValueError:
+        raise Recusa("CIFRA INVÁLIDA", "chave efêmera fraca")
+    k = hashlib.sha256(b"presenca-conta-v1" + segredo + efemera).digest()
+    esperada = hmac.new(k, b"etiqueta" + efemera + cifra, hashlib.sha256).digest()
+    if not hmac.compare_digest(esperada, etiqueta):
+        raise Recusa("CIFRA INVÁLIDA", "etiqueta não confere (alterado no caminho?)")
+    fluxo = hmac.new(k, b"cifra", hashlib.sha256).digest()
+    return bytes(a ^ b for a, b in zip(cifra, fluxo)).hex()
+
+
+# ---------------------------------------------------------------------------
+# SELO: dado pessoal cifrado para UMA chave (entrega final, LGPD)
+# ---------------------------------------------------------------------------
+# O broker e compartilhado: quem tiver a senha do papel "app" (ela vai no APK)
+# le o que passa por ele. Por isso o que tem NOME vai selado:
+#   - o cadastro (nome, matricula, e-mail) para a chave do SERVIDOR;
+#   - o relatorio da turma para a chave do CELULAR do professor que entrou.
+# Selo = caixa selada com chave efemera:
+#   E = X25519 efemera;  segredo = X25519(e, chave do destino convertida);
+#   k = SHA-256("presenca-selo-v1" || segredo || E)
+#   cifra = dados XOR HMAC(k, "cifra" || i)  (i = 0, 1, 2... em 4 bytes)
+#   etiqueta = HMAC(k, "etiqueta" || E || cifra)
+# A chave Ed25519 do destino vira X25519 pela coordenada u = (1 + y) / (1 - y).
+# O mesmo calculo, do lado do app, esta em app/src/lib/selo.ts (teste cruzado).
+P25519 = 2 ** 255 - 19
+SELO_DOMINIO = b"presenca-selo-v1"
+
+
+def u_da_chave_publica(publica_hex_):
+    """Chave publica Ed25519 (hex) -> chave publica X25519 (32 bytes)."""
+    b = bytearray(bytes.fromhex(publica_hex_))
+    if len(b) != 32:
+        raise Recusa("CIFRA INVÁLIDA", "chave pública com tamanho errado")
+    b[31] &= 0x7F                                   # tira o bit de sinal de x
+    y = int.from_bytes(b, "little")
+    if y >= P25519 or y == 1:
+        raise Recusa("CIFRA INVÁLIDA", "chave pública inválida")
+    u = (1 + y) * pow(1 - y, P25519 - 2, P25519) % P25519
+    return u.to_bytes(32, "little")
+
+
+def _x25519_do_servidor(chave_privada):
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+    semente = chave_privada.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw,
+                                          serialization.NoEncryption())
+    return X25519PrivateKey.from_private_bytes(hashlib.sha512(semente).digest()[:32])
+
+
+def _fluxo(k, n):
+    blocos = (hmac.new(k, b"cifra" + i.to_bytes(4, "big"), hashlib.sha256).digest()
+              for i in range((n + 31) // 32))
+    return b"".join(blocos)[:n]
+
+
+def selar(publica_destino_hex, dados):
+    """Cifra `dados` (bytes) para a chave Ed25519 do destino. Devolve o selo (dict hex)."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
+    e = X25519PrivateKey.generate()
+    efemera = e.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+    segredo = e.exchange(X25519PublicKey.from_public_bytes(u_da_chave_publica(publica_destino_hex)))
+    k = hashlib.sha256(SELO_DOMINIO + segredo + efemera).digest()
+    cifra = bytes(a ^ b for a, b in zip(dados, _fluxo(k, len(dados))))
+    etiqueta = hmac.new(k, b"etiqueta" + efemera + cifra, hashlib.sha256).digest()
+    return {"efemera": efemera.hex(), "cifra": cifra.hex(), "etiqueta": etiqueta.hex()}
+
+
+def abrir_selo(chave_privada, selo):
+    """Abre um selo feito para a chave do servidor. Devolve bytes ou levanta Recusa."""
+    from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PublicKey
+    try:
+        efemera, cifra, etiqueta = (bytes.fromhex(selo[c]) for c in ("efemera", "cifra", "etiqueta"))
+    except (ValueError, TypeError, KeyError):
+        raise Recusa("CIFRA INVÁLIDA", "selo malformado")
+    if len(efemera) != 32 or len(etiqueta) != 32:
+        raise Recusa("CIFRA INVÁLIDA", "tamanhos errados")
+    try:
+        segredo = _x25519_do_servidor(chave_privada).exchange(X25519PublicKey.from_public_bytes(efemera))
+    except ValueError:
+        raise Recusa("CIFRA INVÁLIDA", "chave efêmera fraca")
+    k = hashlib.sha256(SELO_DOMINIO + segredo + efemera).digest()
+    esperada = hmac.new(k, b"etiqueta" + efemera + cifra, hashlib.sha256).digest()
+    if not hmac.compare_digest(esperada, etiqueta):
+        raise Recusa("CIFRA INVÁLIDA", "etiqueta não confere (alterado no caminho?)")
+    return bytes(a ^ b for a, b in zip(cifra, _fluxo(k, len(cifra))))
+

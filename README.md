@@ -29,8 +29,9 @@ O sistema completo e atual está em **[`marco-04/`](marco-04/README.md)**:
 | Instalação passo a passo (dependências, banco, credenciais de teste, ordem de execução) | [`marco-04/INSTALACAO.md`](marco-04/INSTALACAO.md) |
 | APK do aplicativo | [`marco-04/presenca-m4.apk`](marco-04/presenca-m4.apk) |
 | Manual técnico | [`marco-04/MANUAL-TECNICO.md`](marco-04/MANUAL-TECNICO.md) |
-| Testes automatizados (138) | [`marco-04/documentacao/testes.md`](marco-04/documentacao/testes.md) |
+| Testes automatizados (196: 142 no servidor, 54 no app) | [`marco-04/documentacao/testes.md`](marco-04/documentacao/testes.md) |
 | Relatório técnico (artigo ABNT) | [`marco-04/documentacao/artigo-presenca.pdf`](marco-04/documentacao/artigo-presenca.pdf) |
+| Vídeos | [Marco 4](https://www.youtube.com/watch?v=FvDceDr6_oA) · [Marco 3](https://www.youtube.com/watch?v=J0_DrS0_eNI) |
 
 As pastas dos marcos anteriores ficam como registro do processo.
 
@@ -40,7 +41,10 @@ A chamada consome de 3 a 5 horas-aula por semestre, mede um instante arbitrário
 da aula inteira e é trivialmente fraudável. Este sistema troca **presença** (binária,
 medida num instante) por **permanência** (contínua, acumulada ao longo da aula).
 
-## Como funciona
+## Como funciona (o projeto)
+
+Esta seção descreve o **projeto completo** (Atividade 01). O que foi construído e testado está em
+[O que foi implementado](#o-que-foi-implementado-e-o-que-ficou-como-projeto), mais abaixo.
 
 1. **Três âncoras ESP32** ficam fixas na sala, transmitindo um sinal identificado e um
    token que se renova a cada 10–15 segundos. Elas formam uma malha ESP-NOW entre si e
@@ -125,7 +129,16 @@ Concluído até o Marco 4, que é o sistema oficial:
 - [x] Âncora BLE real com token rotativo assinado (HMAC) e firmware ESP32
 - [x] Segurança de ponta a ponta: TLS, usuário por papel, Ed25519 em toda mensagem (Marco 3)
 - [x] App com sensores do celular e atuador, painel web do professor, banco temporal, relatório e LGPD (Marco 4)
-- [x] 138 testes automatizados e testes de falha com o sistema rodando (Marco 4)
+- [x] 196 testes automatizados e testes de falha com o sistema rodando (Marco 4)
+- [x] Nome e matrícula cifrados no broker (cadastro para o servidor, relatório para o professor da turma)
 
-Limitação declarada: a validação foi feita com **uma** âncora física (o notebook). O servidor
-e o heartbeat já aceitam três âncoras; faltam as placas ESP32 e a malha ESP-NOW entre elas.
+### O que foi implementado e o que ficou como projeto
+
+| Projeto (Atividade 01) | Implementado (Marco 4) |
+|---|---|
+| 3 âncoras ESP32 em malha ESP-NOW com líder | **2 âncoras**: o notebook (`anc-pc-1`) e uma ESP32 (`anc-pc-2`), que só anunciam por Bluetooth (o celular leva o token delas ao servidor); sem malha nem gateway |
+| trilateração + pertinência ao polígono da sala | com 2 âncoras, **região**: dentro se perto (limiar calibrado a 1 m) de alguma delas |
+| token da âncora a cada 10–15 s | a cada 12 s (HMAC do segredo da âncora com a janela de tempo) |
+| heartbeat de 60–90 s | 1 s, na aula comprimida da demonstração (escala 50: a noite 18:50–22:00 dura 228 s) |
+| chave no cofre de hardware | chave Ed25519 no armazenamento seguro do Android (cifrado pelo Keystore), não dentro do chip |
+| orçamento de 15 min, avisos aos 10 e 13 min, 75 % da aula | igual, nos tempos comprimidos, com intervalo e margem de volta |

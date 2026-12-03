@@ -9,6 +9,7 @@
  * Módulo puro: testado com `npm test`.
  */
 import { abrirDe } from './assinatura.ts';
+import { abrirSeloJson, type Selo } from './selo.ts';
 
 export interface AlunoNoRelatorio {
   aluno: string;
@@ -39,19 +40,30 @@ export interface Relatorio {
   aulas: AulaNoRelatorio[];
 }
 
-export function abrirRelatorio(topico: string, texto: string, chaveServidor: string, turma: string):
+/**
+ * Relatório SELADO para este celular (presenca.relatorio.selado.v1): confere a
+ * assinatura do servidor, que é para este aparelho e esta turma, e abre o selo
+ * com a chave deste celular. Só o professor dono da turma recebe um desses.
+ */
+export function abrirRelatorioSelado(topico: string, texto: string, chaveServidor: string, turma: string,
+                                     aparelho: string, minhaPrivada: string):
   { ok: true; relatorio: Relatorio } | { ok: false; motivo: string } {
   const a = abrirDe(topico, texto, chaveServidor);
   if (!a.ok) return a;
-  const r = a.carga as Partial<Relatorio>;
-  if (r?.eventType !== 'presenca.relatorio.v1' || r.turma !== turma || !Array.isArray(r.aulas)) {
+  const m = a.carga as { eventType?: string; turma?: string; aparelho?: string; selo?: Selo };
+  if (m?.eventType !== 'presenca.relatorio.selado.v1' || m.turma !== turma || m.aparelho !== aparelho || !m.selo) {
+    return { ok: false, motivo: 'relatório fora do contrato' };
+  }
+  const r = abrirSeloJson<Partial<Relatorio>>(m.selo, minhaPrivada);
+  if (!r) return { ok: false, motivo: 'relatório que não abre com a chave deste celular' };
+  if (r.eventType !== 'presenca.relatorio.v1' || r.turma !== turma || !Array.isArray(r.aulas)) {
     return { ok: false, motivo: 'relatório fora do contrato' };
   }
   return { ok: true, relatorio: r as Relatorio };
 }
 
 const SITUACAO: Record<string, string> = {
-  PRESENTE: 'presente', AUSENCIA_TOLERADA: 'fora (tolerância)', FORA: 'fora',
+  PRESENTE: 'presente', AUSENCIA_TOLERADA: 'fora (tolerância)', FORA: 'fora', PAUSA_PROGRAMADA: 'intervalo',
 };
 
 export const resultadoDe = (x: AlunoNoRelatorio) =>

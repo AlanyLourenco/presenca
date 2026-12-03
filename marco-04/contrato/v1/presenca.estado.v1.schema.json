@@ -41,6 +41,8 @@
     },
     "dentroPoligono": { "type": ["boolean", "null"] },
     "encerrada": { "type": "boolean" },
+    "pausaAteMs": { "type": "integer", "description": "Em PAUSA_PROGRAMADA: quando o intervalo acaba (relógio do servidor). Ausente se o professor abriu o intervalo sem hora para acabar." },
+    "margemRestanteS": { "type": "number", "minimum": 0, "description": "Depois do intervalo, ainda fora: segundos (da demonstração) até a tolerância voltar a ser gasta." },
     "emitidoEmMs": { "type": "integer", "description": "Relógio do servidor, epoch em ms." }
   }
 }

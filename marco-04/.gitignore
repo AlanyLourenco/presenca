@@ -12,3 +12,6 @@ servidor/recebidos.log
 # Material do vídeo (slides, gravações, roteiros) fica fora do repositório: o vídeo vai pelo link no README
 apresentacao/
 GUIA.md
+
+# Pseudônimos dos celulares simulados (para celulares.py --limpar)
+ataques/simulados.txt
