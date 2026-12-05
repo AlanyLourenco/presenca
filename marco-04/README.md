@@ -65,7 +65,7 @@ Respostas do professor às perguntas do grupo, organizadas pelos seis eixos do M
 | 3 · Persistência | **API de consulta** ("é bom") | [§3](#api-de-consulta) | API HTTP + página de relatório |
 | 3 · Persistência | **relatório de presença** para o professor, com exportação | [§3](#relatório-do-professor) | painel web (CSV e impressão em PDF) e no app (CSV compartilhável) |
 | 4 · Arquitetura | mudanças desde o Marco 3 | [§4](#4-o-que-mudou-na-arquitetura-desde-o-marco-3) | — |
-| 5 · Testes e falhas | testes **unitários e de funcionalidade**; tratamento de falhas e recuperação | [§5](#5-testes-falhas-e-recuperação) | 142 testes no servidor, 54 no app, teste ao vivo de falhas |
+| 5 · Testes e falhas | testes **unitários e de funcionalidade**; tratamento de falhas e recuperação | [§5](#5-testes-falhas-e-recuperação) | 143 testes no servidor, 54 no app, teste ao vivo de falhas |
 | 6 · Documentação | **instalação + manual técnico**; gerar o app a partir do código | [`INSTALACAO.md`](INSTALACAO.md) · [`MANUAL-TECNICO.md`](MANUAL-TECNICO.md) | feito |
 | 6 · Documentação | **Docker** ("é bom") | [`docker-compose.yml`](docker-compose.yml) | opcional: há também o banco portátil, sem Docker |
 | — | credenciais para o professor testar | usuário próprio no broker, enviado pelo e-mail institucional; a senha do painel web é gerada pelo `configurar.py` | — |
@@ -87,7 +87,7 @@ Registro pedido nas Orientações: apontamento → alteração → evidência �
 | relatório da turma com exportação | painel (CSV, PDF pela impressão) e app (CSV) | `test_csv_abre_no_excel_em_portugues` | atendido |
 | testar com 2 celulares | o celular de verdade + um simulado na mesma aula | cena 4 do vídeo | atendido |
 | 2 âncoras | notebook (`anc-pc-1`) + ESP32 (`anc-pc-2`) na mesma sala, limiar por âncora | `test_duas_ancoras_perto_de_qualquer_uma_e_dentro`; serial da ESP32 (token a cada 12 s) | atendido (com 2 âncoras ainda não há trilateração: vale a região) |
-| testes unitários e de funcionalidade | 142 + 54 testes automatizados | `documentacao/testes.md` | atendido |
+| testes unitários e de funcionalidade | 143 + 54 testes automatizados | `documentacao/testes.md` | atendido |
 | instalação + manual técnico; gerar o app do código; Docker | `INSTALACAO.md`, `MANUAL-TECNICO.md`, `gerar-apk.ps1`, `docker-compose.yml` | — | atendido |
 | relatório do projeto | artigo ABNT | `documentacao/artigo-presenca.pdf` | atendido |
 
@@ -108,7 +108,7 @@ lendo o código ou rodando o sistema pelo broker real.
 | a turma publicada pelo app **nunca chegava** ao servidor: o EMQX gratuito recusa a 11ª assinatura da conexão, e era essa | assinaturas de conta num filtro só (9 no total); aviso em vermelho se o broker recusar alguma | teste ao vivo pelo broker real (SUBACK "Unspecified error" na 11ª) | corrigido |
 | a turma ia à rede com campos locais (`papel`, `publicada`) e o servidor a recusava pelo contrato | `mensagemTurma()` monta só os campos do contrato | teste do app contra o JSON Schema (`marco4.test.ts`) | corrigido |
 | `/api/seguranca` mostrava recusas e comandos de todas as turmas a qualquer professor | professor vê só os comandos das turmas dele; recusas só o administrador | `test_seguranca_no_painel_professor_ve_so_os_comandos_das_turmas_dele` | corrigido |
-| o Windows (Controle Inteligente de Aplicativos) passou a bloquear a DLL do `psycopg[binary]`: servidor sem banco | o servidor usa a `libpq` do PostgreSQL portátil e o psycopg em Python puro | os 142 testes passam com o banco | corrigido |
+| o Windows (Controle Inteligente de Aplicativos) passou a bloquear a DLL do `psycopg[binary]`: servidor sem banco | o servidor usa a `libpq` do PostgreSQL portátil e o psycopg em Python puro | os 143 testes passam com o banco | corrigido |
 | interface: chips de tema, link "Cadastre-se" e "Remover" horário abaixo de 44 px; interruptores sem nome acessível; "aluno(s)"; nomes cobertos pelos pontos no mapa ao vivo | alvos de 44 px, `accessibilityLabel`, plural de verdade, rótulos do mapa desenhados por último com contorno | revisão na vitrine (app e painel, claro e escuro) | corrigido |
 | documentação com números antigos (97/41 testes, heartbeat de 5 s, fila de 72, silêncio de 15 s) | README, instalação, manual, testes, uso de IA e artigo atualizados | este README, `documentacao/testes.md` | corrigido |
 
@@ -299,7 +299,7 @@ bateria, rotação média, pressão e **outro andar**, luz e **guardado no escur
 ## 5. Testes, falhas e recuperação
 
 ```powershell
-cd servidor ; python -m pytest testes -q     # 142 passed (com o banco ligado; sem ele, os 5 de PostgreSQL são pulados)
+cd servidor ; python -m pytest testes -q     # 143 passed (com o banco ligado; sem ele, os 5 de PostgreSQL são pulados)
 cd ..\app ; npm test                          # 54 pass
 ```
 
@@ -346,6 +346,7 @@ nenhuma leitura do banco é feita segurando a trava do servidor.
 marco-04/
 ├── subir.ps1        liga banco + servidor + âncora (sem Docker)
 ├── desligar.ps1     desliga tudo o que o subir.ps1 ligou
+├── zerar.ps1        começa do zero: banco do Docker vazio (com cópia), broker sem retidas
 ├── banco/           schema.sql (PostgreSQL + TimescaleDB) · banco.ps1 (banco portátil)
 ├── servidor/        servidor.py · permanencia.py · seguranca.py · banco.py · api.py · relatorio.py · painel/ · testes/
 ├── documentacao/    artigo-presenca.pdf (artigo ABNT) · testes.md
@@ -354,7 +355,7 @@ marco-04/
 ├── esp32-ancora/    a segunda âncora, numa ESP32 (anc-pc-2)
 ├── app/             app "Presença M4" (React Native/Expo)
 ├── contrato/v1/     JSON Schemas de todas as mensagens
-├── ataques/         celulares.py (celulares simulados) · travar_banco.py · ataques.py · carga.py
+├── ataques/         celulares.py (celulares simulados) · travar_banco.py · ataques.py · carga.py · limpar_broker.py
 ├── medicoes/        distância × RSSI
 ├── docker-compose.yml   alternativa com Docker (banco; servidor com --profile tudo)
 ├── configurar.py    gera os segredos locais

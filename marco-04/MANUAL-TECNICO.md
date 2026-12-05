@@ -44,7 +44,36 @@ Visão geral e entrega: [`README.md`](README.md).
 | `perfil.ts` | perfil do estudante (nome, matrícula, e-mail; **sem senha**, a identidade continua sendo a chave), cadastro automático por turma, métricas da aba Perfil |
 | `conta-cripto.ts`, `conta.ts`, `sessao-admin.ts` | login do professor com a conta do painel (desafio), pedido de eliminação dos dados pelo próprio estudante (LGPD) |
 
-## 2. Tópicos MQTT
+## 2. Broker MQTT (EMQX Cloud)
+
+O broker é o intermediário de publicar/assinar entre os celulares, o servidor e o app do professor:
+quem publica não conecta direto em quem lê. Assim celulares no 4G/Wi-Fi e o servidor no notebook se
+falam saindo só para a internet. O projeto **não usa RabbitMQ**: usa MQTT num broker gerenciado.
+
+| Item | Valor |
+|---|---|
+| serviço | **EMQX Cloud Serverless** (região eu-central-1, Frankfurt), plano gratuito com limite de gasto US$ 0 |
+| endereço | `<deployment>.eu-central-1.emqxsl.com` (em `segredos.json → broker`, fora do Git) |
+| portas | **8883** MQTT sobre TLS · **8084** MQTT sobre WebSocket com TLS, caminho `/mqtt` (passa na rede da faculdade, que bloqueia 1883) |
+| autenticação | usuário e senha por papel, cadastrados no console (*Access Control → Authentication*): `presenca-servidor`, `presenca-app` e um usuário do professor |
+| clientes | servidor: `paho-mqtt` (Python); app: `paho-mqtt` (JavaScript, WSS); monitores e simulados: `paho-mqtt` (Python) |
+| QoS | 0 na telemetria (heartbeat, sensor); 1 em estado, aviso, comando, turma, cadastro, relatório, contas, pausa e LGPD |
+| retidas | `turma/<codigo>`, `cadastro/<aluno>`, `relatorio/<turma>/<aparelho>` (quem conecta depois recebe na hora) |
+| limites medidos no plano grátis | **10 assinaturas por conexão** (a 11ª volta "Unspecified error"; o servidor usa 9) e **~11 mensagens/s por conexão** (sonda `ataques/sonda.py`) |
+| console | `https://cloud-intl.emqx.com/console/` → deployment → *Overview* (conexões, msg/s), *Clients* (quem está conectado e com qual usuário), *Access Control* |
+
+**Por que MQTT/EMQX.** MQTT foi feito para IoT: cabeçalho mínimo, conexão persistente, QoS,
+mensagens retidas e bibliotecas prontas para ESP32 (`PubSubClient`), Python e JavaScript. RabbitMQ
+é um broker de filas AMQP voltado a servidores; falaria MQTT só por plugin e exigiria hospedar e expor
+o serviço com TLS por conta própria. O broker público usado no Marco 2 não tinha senha; o HiveMQ Cloud
+deixou de ter plano gratuito; o EMQX Cloud oferece TLS, senha por usuário e WebSocket sem custo.
+
+**O broker não é confiável por projeto.** Toda carga vai assinada (Ed25519, §5) e os dados pessoais
+vão selados (X25519): quem tiver a senha do papel `app` vê o tráfego, mas não lê nomes nem forja
+mensagens. Para ver o tráfego cru: `apresentacao/final/monitores/broker_vivo.py` (só local) ou
+`ancora/escutar.py` para os anúncios BLE. Limpar as retidas: `python ataques/limpar_broker.py`.
+
+## 2.1 Tópicos MQTT
 
 Base: `ufg/ssu/presenca/alany/m4`. `<sala>` = `sala-pc`.
 
@@ -89,15 +118,18 @@ são validados pelos testes.
 
 Parâmetros em valores **reais**, divididos por `escala` (padrão 50). A "aula" da demonstração é a
 **noite inteira**, como na faculdade: 18:50 às 22:00, com intervalo de 10 min às 20:20.
+Os tempos de quem está **fora** da sala (tolerância, avisos, margem de volta) usam
+`escala_ausencia` (padrão 12) em vez de `escala`: andar até a porta e voltar leva o mesmo tempo em
+qualquer escala, e com ÷50 a tolerância virava 18 s, sem tempo de voltar depois do aviso.
 
 | Parâmetro | Valor real | Na demo (÷50) |
 |---|---|---|
 | duração (`duracao_aula_s`) | 190 min (18:50 → 22:00) | 228 s |
 | intervalo da agenda (`intervalo_inicio_s`, `intervalo_s`) | 20:20 → 20:30 | 108 s → 120 s |
-| margem de volta depois do intervalo (`margem_volta_s`) | 5 min | 6 s |
+| margem de volta depois do intervalo (`margem_volta_s`) | 5 min | 25 s (escala de ausência) |
 | persistência para entrar/sair | 30 s | 0,6 s (na prática, 1 heartbeat) |
-| orçamento de ausência por sessão (banheiro, telefonema…) | 15 min | 18 s |
-| avisos | 10 e 13 min fora | 12 s e 15,6 s |
+| orçamento de ausência por sessão (banheiro, telefonema…) | 15 min | 75 s (escala de ausência) |
+| avisos | 10 e 13 min fora | 50 s e 65 s (escala de ausência) |
 | requalificação no retorno | `min(30 min, restante)` | 36 s |
 | presença mínima | 75 % do tempo **sem** os intervalos | 75 % |
 | heartbeat | 1 s (app e `intervalo_heartbeat_s`) | — |
@@ -192,7 +224,7 @@ Compressão (`segmentby = aluno`, `orderby = recebido_em`) depois de 7 dias em `
   refaz cada sessão com o mesmo log (inclusive os `eventId` já vistos e os avisos já mandados).
 
 Conexão: `PRESENCA_DSN` ou `config.json → banco.dsn`
-(padrão `postgresql://presenca:presenca@localhost:55432/presenca`).
+(padrão `postgresql://presenca:presenca@127.0.0.1:55432/presenca`).
 
 ## 7. Vigia e falhas
 
@@ -239,11 +271,12 @@ constante (`hmac.compare_digest`).
 |---|---|---|
 | `transporte` | `websockets` | `websockets` (8084) ou `tls` (8883); `--ws`/`--tls` na linha de comando |
 | `topico_*` | `ufg/ssu/presenca/alany/m4/…` | tópicos (§2) |
-| `intervalo_heartbeat_s` | 5 | o que o servidor espera do celular |
-| `parametros.escala` | 25 | compressão do tempo da demo |
+| `intervalo_heartbeat_s` | 1 | o que o servidor espera do celular |
+| `parametros.escala` | 50 | compressão do tempo da demo |
+| `parametros.escala_ausencia` | 12 | compressão do relógio de quem está fora (tolerância, avisos, margem de volta); 0 = igual a `escala` |
 | `sala.ancoras` | anc-pc-1 [0,0], anc-pc-2 [3,0] | âncoras da sala e posição (m) para a trilateração: o notebook e a ESP32 |
 | `sala.poligono` | retângulo −1…4 × −1…1 (em volta das duas âncoras) | planta da sala |
-| `banco.dsn` | localhost:55432 | conexão |
+| `banco.dsn` | 127.0.0.1:55432 | conexão |
 | `api` | ligada, 127.0.0.1:8090 | API e página |
 | `recuperar_horas` | 3 | até quanto tempo atrás uma sessão aberta é recuperada |
 | `silencio_s`, `bateria_baixa` | 15, 0,05 | vigia |
@@ -268,12 +301,12 @@ Gerados por `configurar.py`, **fora do git**: `segredos.json` (broker, senhas, s
 | `servidor/testes/test_permanencia.py` | 24 | regra de permanência pura (estados, orçamento, avisos, atraso, fora de ordem) |
 | `servidor/testes/test_servidor.py` | 24 | servidor com a segurança do Marco 3: assinatura, identidade, token, repetição, janela do token (ao vivo e da fila de 6 min), ataques |
 | `servidor/testes/test_uma_ancora.py` | 3 | sala com uma âncora |
-| `servidor/testes/test_marco4.py` | 45 | contratos v3/sensor/comando/cadastro/relatório, sessões por aula, início e fim da aula, persistência, recuperação, sensores (inclusive giroscópio, passos, barômetro, magnetômetro, luz), atuador, relatório cifrado para o professor e CSV, cadastro cifrado (v2), duas âncoras, âncora fora da sala, mapa ao vivo, LGPD, PostgreSQL real (5, pulados sem banco) |
+| `servidor/testes/test_marco4.py` | 46 | contratos v3/sensor/comando/cadastro/relatório, sessões por aula, início e fim da aula, persistência, recuperação, sensores (inclusive giroscópio, passos, barômetro, magnetômetro, luz), atuador, relatório cifrado para o professor e CSV, cadastro cifrado (v2), duas âncoras, âncora fora da sala, mapa ao vivo, LGPD, PostgreSQL real (5, pulados sem banco) |
 | `servidor/testes/test_painel.py` | 7 | painel web: sem login = 401 e redireciona, operação fora da permissão recusada, senha errada, bloqueio após 5 erros, login + relatório + comando, sair, Bearer |
 | `servidor/testes/test_contas.py` | 22 | contas: senha só como resumo, e-mail único, troca de senha, login do app por desafio (prova certa, errada, de outro aparelho, reuso, e-mail inexistente), cada professor só vê as suas turmas e os comandos delas, turma criada no app fica com quem criou, pedidos de intervalo e de apagar vencidos ou repetidos recusados, login do app sobrevive ao reinício, aluno apaga os próprios dados e ninguém apaga os de outro |
 | `servidor/testes/test_pausa.py` | 11 | intervalo da aula e margem de volta (noite comprimida, botão do professor) |
 | `servidor/testes/test_mapa.py` | 6 | posição estimada no mapa ao vivo (uma e duas âncoras) |
-| total do servidor | **142** | `cd servidor ; python -m pytest testes -q` |
+| total do servidor | **143** | `cd servidor ; python -m pytest testes -q` |
 | `app/src/lib/*.test.ts` | **54** | medidor BLE, assinatura, turma (e a mensagem só com os campos do contrato), sensores (os 7), comandos, relatório cifrado, selo (Python ↔ app), fila sem rede, conta (mesma prova que o servidor), cadastro cifrado, perfil e métricas — `cd app ; npm test` |
 
 Cada teste, com o módulo e o requisito que cobre: [`documentacao/testes.md`](documentacao/testes.md).

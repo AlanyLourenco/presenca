@@ -13,10 +13,11 @@ Cada celular simulado tem a PROPRIA chave Ed25519 e faz o que o app faz:
   - escuta os COMANDOS do atuador, executa (imprime) e CONFIRMA assinado
 
 Roteiro de cada celular, na noite comprimida (escala 50: aula de 228 s, intervalo
-de 108 s a 120 s, tolerancia de 18 s, margem de volta de 6 s):
+de 108 s a 120 s; fora da sala, escala 12: tolerancia de 75 s, avisos aos 50 s e
+65 s fora, margem de volta de 25 s):
   celular 1: sai aos 105 s (3 s antes do intervalo) e volta aos 124 s, dentro da
              margem de volta                              -> presente, sem gastar tolerancia
-  celular 2: fora de 30 s a 60 s (30 s > 18 s de tolerancia), celular parado
+  celular 2: fora de 20 s a 100 s (80 s > 75 s de tolerancia), celular parado
                                                           -> o tempo fora para de contar;
              aparece "celular parado" no relatorio
   celular 3: sai aos 20 s e nao volta                     -> falta
@@ -93,12 +94,12 @@ class Celular:
         self.bateria_acaba = bateria_acaba
 
     def na_sala(self, t):
-        # Na noite comprimida (escala 50): aula de 228 s, intervalo de 108 s a 120 s,
-        # tolerância de 18 s e margem de volta de 6 s.
+        # Na noite comprimida: aula de 228 s, intervalo de 108 s a 120 s,
+        # tolerância de 75 s e margem de volta de 25 s (config.exemplo.json).
         if self.n == 1:
             return not (105 <= t < 124)    # sai 3 s antes do intervalo, volta dentro da margem
         if self.n == 2:
-            return not (30 <= t < 60)      # 30 s fora: passa da tolerância
+            return not (20 <= t < 100)     # 80 s fora: passa da tolerância (75 s)
         if self.n == 3:
             return t < 20
         return True

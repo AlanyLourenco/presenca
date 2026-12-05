@@ -115,6 +115,7 @@ Ligada numa tomada USB qualquer, ela pega a hora por NTP e começa a anunciar. N
 .\subir.ps1 -Tls           # servidor pela porta 8883 em vez de 8084
 .\desligar.ps1             # no fim: para servidor, âncora e simulados e desliga o banco
 .\desligar.ps1 -FicaBanco  # para os programas e deixa o banco ligado
+.\zerar.ps1                # começar do zero: banco do Docker vazio (guarda cópia) e broker sem mensagens retidas
 ```
 
 **Ordem de execução** (o `subir.ps1` já faz nessa ordem): banco → servidor → âncora → app no
@@ -150,7 +151,7 @@ python celulares.py --limpar --ws   # se sobrar cadastro simulado no broker
 ## 8. Conferir
 
 ```powershell
-cd servidor ; python -m pytest testes -q     # 142 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
+cd servidor ; python -m pytest testes -q     # 143 passed (banco ligado; sem ele, os 5 de PostgreSQL são pulados)
 cd ..\app ; npm test                          # 54 pass
 ```
 

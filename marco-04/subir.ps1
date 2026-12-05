@@ -3,6 +3,7 @@
 #
 #   .\subir.ps1               banco + servidor + âncora, cada um na sua janela
 #   .\subir.ps1 -SemAncora    sem a âncora (ex.: só a ESP32 ou celulares simulados)
+#   .\subir.ps1 -SemBanco     sem o banco portátil (o banco já está no Docker: docker compose up -d banco)
 #   .\subir.ps1 -Tls          servidor pela porta 8883 em vez de WebSocket (8084)
 #   .\subir.ps1 desligar      desliga tudo (o mesmo que .\desligar.ps1)
 #
@@ -11,6 +12,7 @@
 param(
     [ValidateSet("subir", "desligar")][string]$acao = "subir",
     [switch]$SemAncora,
+    [switch]$SemBanco,
     [switch]$Tls
 )
 
@@ -23,7 +25,7 @@ if ($acao -eq "desligar") {
     return
 }
 
-& $BANCO ligar
+if (-not $SemBanco) { & $BANCO ligar }
 
 function Abrir-Janela($titulo, $pasta, $comando) {
     $script = "`$Host.UI.RawUI.WindowTitle = '$titulo'; `$env:PYTHONUNBUFFERED = '1'; Set-Location -LiteralPath '$pasta'; $comando"

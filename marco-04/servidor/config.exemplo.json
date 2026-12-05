@@ -1,5 +1,5 @@
 {
-  "_comentario": "Entrega final. Broker, portas e senhas em ../segredos.json (fora do git). transporte 'websockets' = porta 8084 (passa na rede da faculdade); 'tls' = 8883. Tempos em valores REAIS divididos por 'escala'. A aula é a NOITE inteira: 18:50 às 22:00 (190 min) com intervalo de 10 min às 20:20; com escala 50 ela dura 228 s (3 min 48 s) e o intervalo vai de 108 s a 120 s. Durante o intervalo ninguém acumula nem gasta tolerância; depois dele, quem está fora tem margem_volta_s (5 min = 6 s) antes de gastar a tolerância.",
+  "_comentario": "Entrega final. Broker, portas e senhas em ../segredos.json (fora do git). transporte 'websockets' = porta 8084 (passa na rede da faculdade); 'tls' = 8883. Tempos em valores REAIS divididos por 'escala'. A aula é a NOITE inteira: 18:50 às 22:00 (190 min) com intervalo de 10 min às 20:20; com escala 50 ela dura 228 s (3 min 48 s) e o intervalo vai de 108 s a 120 s. Durante o intervalo ninguém acumula nem gasta tolerância; depois dele, quem está fora tem margem_volta_s antes de gastar a tolerância. Andar até a porta e voltar não encolhe com a escala: por isso o relógio de quem está FORA usa escala_ausencia 12 — tolerância de 15 min = 75 s, avisos aos 50 s e 65 s fora, margem de volta de 25 s.",
   "transporte": "websockets",
   "client_id": "presenca-servidor-m4",
   "entity_id": "sala-pc",
@@ -16,6 +16,7 @@
   "intervalo_heartbeat_s": 1,
   "parametros": {
     "escala": 50,
+    "escala_ausencia": 12,
     "persistencia_s": 30,
     "orcamento_ausencia_s": 900,
     "aviso_1_s": 600,
@@ -62,7 +63,7 @@
     "expoente": 2.2
   },
   "banco": {
-    "dsn": "postgresql://presenca:presenca@localhost:55432/presenca"
+    "dsn": "postgresql://presenca:presenca@127.0.0.1:55432/presenca"
   },
   "api": {
     "ligada": true,

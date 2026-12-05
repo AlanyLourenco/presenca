@@ -59,10 +59,23 @@ const ouvintes = new Set<Ouvinte>();
 let ultimoEstado: EstadoBle = 'iniciando';
 let preparado: Promise<void> | null = null;
 let varrendo = false;
-let ultimoInicio = 0;
+// Inícios de varredura nos últimos 30 s: o Android bloqueia (por 30 s, em silêncio) o
+// app que começa mais de 5 varreduras em 30 s. Guardamos no máximo 4.
+let inicios: number[] = [];
+const JANELA_INICIOS_MS = 30_000;
+const MAX_INICIOS = 4;
+// Cada anúncio de âncora ouvido também serve de relógio (ver segundo-plano.ts).
+let aoAnuncioAncora: (() => void) | null = null;
+export function aoOuvirAncora(f: (() => void) | null) { aoAnuncioAncora = f; }
 let agendado: ReturnType<typeof setTimeout> | null = null;
 let comFiltro = AppState.currentState !== 'active';
-const INTERVALO_MIN_MS = 8000;
+const INTERVALO_MIN_MS = 8000;   // espera para tentar de novo depois de um erro
+
+/** Quanto falta para poder começar outra varredura sem o Android bloquear (0 = já pode). */
+function esperaParaIniciar(agora = Date.now()) {
+  inicios = inicios.filter((t) => agora - t < JANELA_INICIOS_MS);
+  return inicios.length < MAX_INICIOS ? 0 : inicios[0] + JANELA_INICIOS_MS - agora;
+}
 
 function avisar(e: EstadoBle) {
   ultimoEstado = e;
@@ -71,14 +84,14 @@ function avisar(e: EstadoBle) {
 
 function agendarVarredura(atraso = 0) {
   if (agendado || ouvintes.size === 0) return;
-  const espera = Math.max(atraso, ultimoInicio + INTERVALO_MIN_MS - Date.now(), 0);
+  const espera = Math.max(atraso, esperaParaIniciar(), 0);
   agendado = setTimeout(() => { agendado = null; varrer(); }, espera);
 }
 
 async function varrer() {
   if (varrendo || ouvintes.size === 0) return;
-  if (Date.now() - ultimoInicio < INTERVALO_MIN_MS) return agendarVarredura();
-  ultimoInicio = Date.now();
+  if (esperaParaIniciar() > 0) return agendarVarredura();
+  inicios.push(Date.now());
   try {
     await BleManager.scan({
       ...(comFiltro && Platform.OS === 'android' ? {
@@ -112,16 +125,23 @@ function preparar() {
       ouvintes.forEach((o) => o.qualquer());
       const dado = p.advertising?.manufacturerData?.[CHAVE_EMPRESA];
       const a = lerAnuncio(dado?.bytes, p.rssi);
-      if (a) ouvintes.forEach((o) => o.anuncio(a));
+      if (a) {
+        ouvintes.forEach((o) => o.anuncio(a));
+        try { aoAnuncioAncora?.(); } catch { /* a próxima tenta */ }
+      }
     });
     // O Android encerra varreduras longas; recomeça sozinho, sem pressa.
     BleManager.onStopScan(() => { varrendo = false; agendarVarredura(1000); });
     // Frente ↔ segundo plano: recomeça a varredura com ou sem filtro.
+    // Em segundo plano o React Native CONGELA os timers do JavaScript: o recomeço não
+    // pode depender de setTimeout. Para e recomeça aqui mesmo; se o Android ainda não
+    // deixar (mínimo entre dois inícios), a batida do segundo plano tenta de novo.
     AppState.addEventListener('change', (s) => {
       const filtrar = s !== 'active';
       if (filtrar === comFiltro) return;
       comFiltro = filtrar;
-      if (varrendo) BleManager.stopScan().catch(() => {});   // onStopScan recomeça no modo novo
+      if (!varrendo) return garantirVarredura();
+      BleManager.stopScan().catch(() => {}).then(() => { varrendo = false; garantirVarredura(); });
     });
     BleManager.onDidUpdateState(({ state }) => {
       if (state === 'on') agendarVarredura();
@@ -135,6 +155,16 @@ function preparar() {
     }
   })().catch(() => { preparado = null; avisar('erro'); });
   return preparado;
+}
+
+/**
+ * Religa a varredura se ela parou, SEM timer: chamada pela batida do serviço em
+ * segundo plano (tela apagada), quando os setTimeout do JavaScript não rodam.
+ */
+export function garantirVarredura() {
+  if (varrendo || !preparado || ouvintes.size === 0) return;
+  if (esperaParaIniciar() > 0) return;   // a próxima batida tenta
+  varrer();
 }
 
 /**

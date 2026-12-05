@@ -1319,7 +1319,11 @@ class Servidor:
         print(f"\n{CIANO}{NEGRITO}── AULA {self.sessao.id}{quem} COMEÇOU ──────────────────────────────{RESET}")
         print(f"{CINZA}  dura {num(p.duracao_aula, 0)} s · pode sair por até {num(p.orcamento, 0)} s no total · "
               f"avisos aos {num(p.aviso_1, 0)} s e {num(p.aviso_2, 0)} s fora")
-        print(f"  (na demonstração, 1 s = {num(p.escala, 0)} s de uma aula de verdade)")
+        if p.escala_ausencia and p.escala_ausencia != p.escala:
+            print(f"  (na demonstração, 1 s = {num(p.escala, 0)} s de aula; fora da sala, 1 s = "
+                  f"{num(p.escala_ausencia, 0)} s, para dar tempo de andar até a porta e voltar)")
+        else:
+            print(f"  (na demonstração, 1 s = {num(p.escala, 0)} s de uma aula de verdade)")
         print(f"\n{'tempo':>8}  {'mensagem':<10}{'onde':<14}{'situação':<24}tempo que contou{RESET}")
 
     def painel(self, final=False, s=None):

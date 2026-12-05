@@ -111,7 +111,7 @@ switch ($acao) {
         # O schema é idempotente: rodar toda vez aplica o que for novo sem apagar nada.
         Psql @("-d", "presenca", "-q", "-v", "ON_ERROR_STOP=1", "-f", $SCHEMA) | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "o schema falhou" }
-        Mostrar Green "Banco LIGADO: postgresql://presenca:presenca@localhost:$PORTA/presenca (TimescaleDB $TS_VERSAO)"
+        Mostrar Green "Banco LIGADO: postgresql://presenca:presenca@127.0.0.1:$PORTA/presenca (TimescaleDB $TS_VERSAO)"
         Mostrar DarkGray "Para desligar: .\banco\banco.ps1 desligar"
     }
     "desligar" {

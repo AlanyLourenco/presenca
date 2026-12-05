@@ -14,14 +14,33 @@
  */
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import { aoOuvirAncora, garantirVarredura } from './ble';
 import { INTERVALO_HEARTBEAT_MS } from './config';
+import { mqtt } from './mqtt';
 
 const TAREFA = 'presenca-batida-em-segundo-plano';
 let batida: (() => void) | null = null;
 
 // Precisa ser definida no carregamento do módulo (importado em _layout.tsx).
 TaskManager.defineTask(TAREFA, async () => {
+  // Com a tela apagada os timers do JavaScript param: esta batida é o único relógio.
+  // Ela também religa a varredura Bluetooth, que o Android pode ter parado.
+  try { garantirVarredura(); } catch { /* sem Bluetooth: a batida segue */ }
+  try { mqtt.garantir(); } catch { /* sem rede: a fila guarda */ }
   try { batida?.(); } catch { /* a próxima batida tenta de novo */ }
+});
+
+// Com a tela apagada, o Android (testado num Galaxy S23) só entrega a localização a
+// cada ~30 s: sozinho, esse relógio deixaria o servidor 30 s sem notícia. Mas a
+// varredura Bluetooth COM FILTRO continua entregando os anúncios das âncoras (~10/s)
+// ao JavaScript. Então cada anúncio ouvido também bate; `bater` só manda 1 por segundo.
+// Longe das âncoras não há anúncio: aí vale o relógio da localização.
+let ultimaPorAnuncio = 0;
+aoOuvirAncora(() => {
+  const t = Date.now();
+  if (t - ultimaPorAnuncio < 250) return;
+  ultimaPorAnuncio = t;
+  batida?.();
 });
 
 /** A aula registra aqui o que fazer a cada batida (medir e mandar). */
@@ -60,6 +79,15 @@ export async function ligarSegundoPlano(): Promise<EstadoSegundoPlano> {
   } catch {
     return 'erro';
   }
+}
+
+/** Já tem as permissões? (para ligar sozinho quando a aula começa, sem perguntar de novo) */
+export async function segundoPlanoPermitido() {
+  try {
+    const f = await Location.getForegroundPermissionsAsync();
+    const b = await Location.getBackgroundPermissionsAsync();
+    return f.status === 'granted' && b.status === 'granted';
+  } catch { return false; }
 }
 
 export async function desligarSegundoPlano() {

@@ -37,7 +37,7 @@ try:
 except ImportError:          # sem psycopg: so o BancoMemoria funciona
     psycopg = None
 
-DSN_PADRAO = "postgresql://presenca:presenca@localhost:55432/presenca"
+DSN_PADRAO = "postgresql://presenca:presenca@127.0.0.1:55432/presenca"
 MAX_FILA = 50_000            # ~14 h de um celular a cada 1 s; depois, descarta o mais antigo
 ESPERA_RECONEXAO_S = 5
 LEITURA_LIMITE_S = 3        # leitura que passa disso = banco travado: desiste, nao prende ninguem

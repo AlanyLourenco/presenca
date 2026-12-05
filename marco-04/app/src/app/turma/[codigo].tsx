@@ -2,7 +2,7 @@ import { CameraView } from 'expo-camera';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Switch, Text, Vibration, View } from 'react-native';
 import { envelopar } from '@/lib/assinatura';
 import { DISTANCIA_LIMITE_M, HISTERESE_DB, MQTT_USUARIO, SALA_PADRAO, topicos } from '@/lib/config';
@@ -16,7 +16,7 @@ import { minhaIdentidade, type Eu } from '@/lib/identidade';
 import { CHAVE_PERFIL, lerPerfil } from '@/lib/perfil';
 import { mqtt } from '@/lib/mqtt';
 import { notificar, prepararNotificacoes } from '@/lib/notificacoes';
-import { desligarSegundoPlano, ligarSegundoPlano, type EstadoSegundoPlano } from '@/lib/segundo-plano';
+import { desligarSegundoPlano, ligarSegundoPlano, segundoPlanoPermitido, type EstadoSegundoPlano } from '@/lib/segundo-plano';
 import { acompanharTurma } from '@/lib/rede-turma';
 import { aulaEmAndamento, DIAS, idDaAula, limiaresDa, proximaAula } from '@/lib/turma';
 import { useComandos } from '@/lib/usar-comandos';
@@ -89,20 +89,31 @@ export default function AulaDoEstudante() {
   const ativo = !!aula;
   const aulaId = aula ? idDaAula(aula, relogio) : null;
 
-  // Segundo plano: o serviço só fica ligado durante a aula.
+  // Segundo plano: o serviço só fica ligado durante a aula, e LIGA SOZINHO quando ela
+  // começa se as permissões já foram dadas (o aluno não precisa lembrar do interruptor
+  // nem deixar a tela acesa). Se ele desligar nesta aula, fica desligado.
+  const desligadoPeloAluno = useRef(false);
   useEffect(() => {
-    if (!ativo && segundoPlano === 'ligado') {
-      desligarSegundoPlano();
-      setSegundoPlano('desligado');
+    if (!ativo) {
+      desligadoPeloAluno.current = false;
+      if (segundoPlano === 'ligado') { desligarSegundoPlano(); setSegundoPlano('desligado'); }
+      return;
     }
+    if (segundoPlano !== 'desligado' || desligadoPeloAluno.current) return;
+    let vivo = true;
+    segundoPlanoPermitido().then(async (ok) => {
+      if (ok && vivo) setSegundoPlano(await ligarSegundoPlano());
+    });
+    return () => { vivo = false; };
   }, [ativo, segundoPlano]);
 
-  // Tela acesa durante a aula: em segundo plano o JavaScript pausa.
+  // Sem o serviço, a tela fica acesa durante a aula (em segundo plano o JavaScript pausa).
+  // Com ele ligado, o aluno pode bloquear o celular.
   useEffect(() => {
-    if (!ativo) return;
+    if (!ativo || segundoPlano === 'ligado') return;
     activateKeepAwakeAsync('aula');
     return () => { deactivateKeepAwake('aula'); };
-  }, [ativo]);
+  }, [ativo, segundoPlano]);
 
   const aoAviso = useCallback(async (a: AvisoServidor) => {
     if (!(await registrarAviso(db, codigo, a))) return;      // já mostrado: não toca de novo
@@ -130,7 +141,8 @@ export default function AulaDoEstudante() {
   const prox = proximaAula(turma.periodos, relogio);
 
   async function alternarSegundoPlano(v: boolean) {
-    if (!v) { await desligarSegundoPlano(); return setSegundoPlano('desligado'); }
+    if (!v) { desligadoPeloAluno.current = true; await desligarSegundoPlano(); return setSegundoPlano('desligado'); }
+    desligadoPeloAluno.current = false;
     setSegundoPlano(await ligarSegundoPlano());
   }
 
@@ -216,7 +228,8 @@ export default function AulaDoEstudante() {
             {segundoPlano === 'sem-permissao'
               ? 'Sem permissão. Em Configurações > Apps > Presença M4 > Permissões > Local, escolha "Permitir o tempo todo". O Android exige isso para o app seguir com a tela apagada; a localização não é usada nem enviada.'
               : segundoPlano === 'erro' ? 'O sistema não deixou ligar o serviço em segundo plano.'
-              : 'Liga uma notificação fixa "Aula em andamento". Com ela, o Android não pausa o app e o Bluetooth segue medindo.'}
+              : segundoPlano === 'ligado' ? 'Pode bloquear o celular: a notificação "Aula em andamento" mantém o app medindo pelo Bluetooth.'
+              : 'Ligue para poder bloquear o celular. Liga uma notificação fixa "Aula em andamento"; com ela, o Android não pausa o app.'}
           </Texto>
         </Cartao>
       )}

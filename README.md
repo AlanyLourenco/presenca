@@ -29,7 +29,7 @@ O sistema completo e atual está em **[`marco-04/`](marco-04/README.md)**:
 | Instalação passo a passo (dependências, banco, credenciais de teste, ordem de execução) | [`marco-04/INSTALACAO.md`](marco-04/INSTALACAO.md) |
 | APK do aplicativo | [`marco-04/presenca-m4.apk`](marco-04/presenca-m4.apk) |
 | Manual técnico | [`marco-04/MANUAL-TECNICO.md`](marco-04/MANUAL-TECNICO.md) |
-| Testes automatizados (196: 142 no servidor, 54 no app) | [`marco-04/documentacao/testes.md`](marco-04/documentacao/testes.md) |
+| Testes automatizados (197: 143 no servidor, 54 no app) | [`marco-04/documentacao/testes.md`](marco-04/documentacao/testes.md) |
 | Relatório técnico (artigo ABNT) | [`marco-04/documentacao/artigo-presenca.pdf`](marco-04/documentacao/artigo-presenca.pdf) |
 | Vídeos | [Marco 4](https://www.youtube.com/watch?v=FvDceDr6_oA) · [Marco 3](https://www.youtube.com/watch?v=J0_DrS0_eNI) |
 
@@ -129,7 +129,7 @@ Concluído até o Marco 4, que é o sistema oficial:
 - [x] Âncora BLE real com token rotativo assinado (HMAC) e firmware ESP32
 - [x] Segurança de ponta a ponta: TLS, usuário por papel, Ed25519 em toda mensagem (Marco 3)
 - [x] App com sensores do celular e atuador, painel web do professor, banco temporal, relatório e LGPD (Marco 4)
-- [x] 196 testes automatizados e testes de falha com o sistema rodando (Marco 4)
+- [x] 197 testes automatizados e testes de falha com o sistema rodando (Marco 4)
 - [x] Nome e matrícula cifrados no broker (cadastro para o servidor, relatório para o professor da turma)
 
 ### O que foi implementado e o que ficou como projeto

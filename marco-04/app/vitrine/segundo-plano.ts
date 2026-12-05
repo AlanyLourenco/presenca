@@ -3,3 +3,4 @@ export type EstadoSegundoPlano = 'desligado' | 'ligado' | 'sem-permissao' | 'err
 export function aoBater(_f: (() => void) | null) {}
 export async function ligarSegundoPlano(): Promise<EstadoSegundoPlano> { return 'ligado'; }
 export async function desligarSegundoPlano() {}
+export async function segundoPlanoPermitido() { return true; }

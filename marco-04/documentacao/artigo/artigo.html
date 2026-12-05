@@ -61,7 +61,7 @@
   avisos ao celular, aceita comandos do professor (vibrar, chamar, lanterna) e grava tudo em PostgreSQL com
   TimescaleDB. Um painel web com autenticação entrega ao professor relatório, histórico, exportação e eliminação de
   dados conforme a LGPD. O desenvolvimento ocorreu em quatro etapas, da concepção à integração. A avaliação combinou
-  196 testes automatizados, testes ao vivo pelo broker real com um celular e celulares simulados e falhas provocadas
+  197 testes automatizados, testes ao vivo pelo broker real com um celular e celulares simulados e falhas provocadas
   (servidor derrubado, banco congelado, celular sem rede). O sistema recuperou aulas interrompidas com resultado
   idêntico ao da execução sem falha e não recusou mensagens com o banco travado, depois da correção de dois defeitos
   achados pelo próprio teste ao vivo. Discutem-se os limites: duas âncoras, ainda sem trilateração; relay do token;
@@ -76,7 +76,7 @@
   magnetometer, ambient light and battery) and sends, every 1 s, Ed25519-signed messages to a TLS MQTT broker, with name and student ID encrypted for the server; a server checks identity, token and
   contract, recomputes permanence over the event log, returns state and warnings, accepts teacher commands and stores
   everything in PostgreSQL with TimescaleDB. An authenticated web panel provides reports, history, export and data
-  erasure under Brazil's LGPD. Evaluation combined 196 automated tests, live tests over the real broker and injected
+  erasure under Brazil's LGPD. Evaluation combined 197 automated tests, live tests over the real broker and injected
   failures; interrupted classes were recovered with results identical to uninterrupted runs.</p>
   <p class="chaves"><b>Keywords:</b> ubiquitous computing; class attendance; Bluetooth Low Energy; MQTT; smartphone sensors.</p>
 </div>
@@ -398,7 +398,7 @@ gratuito do EMQX Cloud, acessado pelo ponto de acesso do celular, porque a rede 
 
 <h2>7 Resultados e discussão</h2>
 <h3>7.1 Testes automatizados</h3>
-<p>Todos os 196 testes passaram (Tabela 1). A lista completa, com o módulo e o requisito de cada teste, está no
+<p>Todos os 197 testes passaram (Tabela 1). A lista completa, com o módulo e o requisito de cada teste, está no
 repositório (<code>documentacao/testes.md</code>).</p>
 <div class="tab">
 <div class="leg">Tabela 1 – Testes automatizados</div>
@@ -407,13 +407,13 @@ repositório (<code>documentacao/testes.md</code>).</p>
 <tr><td><code>test_permanencia.py</code></td><td>unitário</td><td>estados, orçamento, avisos, atraso, fora de ordem</td><td class="n">24</td></tr>
 <tr><td><code>test_servidor.py</code></td><td>funcional</td><td>assinatura, identidade, token, repetição, janela da fila</td><td class="n">24</td></tr>
 <tr><td><code>test_uma_ancora.py</code></td><td>funcional</td><td>sala de uma âncora</td><td class="n">3</td></tr>
-<tr><td><code>test_marco4.py</code></td><td>funcional e integração</td><td>sessões, início e fim da aula, sensores, atuador, relatório e cadastro cifrados, mapa ao vivo, LGPD, recuperação, PostgreSQL real (5)</td><td class="n">45</td></tr>
+<tr><td><code>test_marco4.py</code></td><td>funcional e integração</td><td>sessões, início e fim da aula, sensores, atuador, relatório e cadastro cifrados, mapa ao vivo, LGPD, recuperação, PostgreSQL real (5)</td><td class="n">46</td></tr>
 <tr><td><code>test_pausa.py</code></td><td>unitário</td><td>intervalo da aula e margem de volta</td><td class="n">11</td></tr>
 <tr><td><code>test_mapa.py</code></td><td>unitário</td><td>posição estimada no mapa ao vivo</td><td class="n">6</td></tr>
 <tr><td><code>test_painel.py</code></td><td>funcional (HTTP)</td><td>login, 401 sem sessão, operação fora da permissão, bloqueio</td><td class="n">7</td></tr>
 <tr><td><code>test_contas.py</code></td><td>funcional (MQTT e HTTP)</td><td>contas, login por desafio, dono da turma, pedidos vencidos ou repetidos, eliminação</td><td class="n">22</td></tr>
 <tr><td>aplicativo (<code>*.test.ts</code>)</td><td>unitário</td><td>medidor BLE, assinatura, turma, sensores, comandos, fila, conta, cifra (conferida contra o Python)</td><td class="n">54</td></tr>
-<tr><th colspan="3">Total</th><th class="n">196</th></tr>
+<tr><th colspan="3">Total</th><th class="n">197</th></tr>
 </table>
 <div class="fonte">Fonte: saída de <code>pytest</code> e <code>npm test</code> (2026).</div>
 </div>

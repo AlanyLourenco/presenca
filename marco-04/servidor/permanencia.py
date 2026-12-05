@@ -17,7 +17,7 @@ Duas regras do projeto tecnico (secao 6) moldam o desenho:
 
 Tempos: todas as duracoes de projeto sao escritas em valores reais (30 s,
 15 min...) e divididas por `escala`. No Marco 4 a escala e 50: a noite de
-18:50 as 22:00 vira 228 s de demonstracao e a tolerancia de 15 min, 18 s. Assim os numeros do codigo continuam sendo os numeros
+18:50 as 22:00 vira 228 s de demonstracao. O relogio de quem esta FORA usa `escala_ausencia` (12): a tolerancia de 15 min vira 75 s, porque andar ate a porta e voltar nao encolhe. Assim os numeros do codigo continuam sendo os numeros
 do projeto.
 """
 
@@ -64,6 +64,11 @@ class Parametros:
     intervalo_inicio_s: float = 0.0         # quanto depois do inicio da aula
     intervalo_s: float = 0.0                # 0 = sem intervalo
     margem_volta_s: float = 5 * 60
+    # Andar ate a porta e voltar leva o mesmo tempo em qualquer escala: na noite
+    # comprimida (escala 50) a tolerancia de 15 min virava 18 s e nao dava tempo
+    # de voltar depois do aviso. `escala_ausencia` comprime SO o relogio de quem
+    # esta fora (tolerancia, avisos, margem de volta). 0 = a mesma `escala`.
+    escala_ausencia: float = 0.0
 
     @classmethod
     def de_config(cls, cfg):
@@ -74,20 +79,24 @@ class Parametros:
     def t(self, segundos_reais):
         return segundos_reais / self.escala
 
+    def ta(self, segundos_reais):
+        """Tempos de quem esta FORA da sala (tolerancia, avisos, margem de volta)."""
+        return segundos_reais / (self.escala_ausencia or self.escala)
+
     @property
     def persistencia(self): return self.t(self.persistencia_s)
     @property
-    def orcamento(self): return self.t(self.orcamento_ausencia_s)
+    def orcamento(self): return self.ta(self.orcamento_ausencia_s)
     @property
-    def aviso_1(self): return self.t(self.aviso_1_s)
+    def aviso_1(self): return self.ta(self.aviso_1_s)
     @property
-    def aviso_2(self): return self.t(self.aviso_2_s)
+    def aviso_2(self): return self.ta(self.aviso_2_s)
     @property
     def requalificacao(self): return self.t(self.requalificacao_s)
     @property
     def duracao_aula(self): return self.t(self.duracao_aula_s)
     @property
-    def margem_volta(self): return self.t(self.margem_volta_s)
+    def margem_volta(self): return self.ta(self.margem_volta_s)
 
     def pausas_da_agenda(self):
         """[(inicio, fim)] em segundos desde o inicio da aula, ja comprimidos."""

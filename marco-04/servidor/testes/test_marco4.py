@@ -216,13 +216,13 @@ def test_aviso_ja_enviado_nao_e_reenviado_depois_de_reiniciar(tmp_path, banco):
     a = novo_servidor(tmp_path, banco)
     for i in range(1, 4):
         enviar(a, hb(i))
-    for i in range(4, 12):                                # sai e fica fora: aviso 1 (24 s)
+    for i in range(4, 16):                                # sai e fica fora: aviso 1 (50 s fora)
         enviar(a, hb(i, regiao="FORA_ALCANCE", rssi1=None))
     enviados = {m["tipo"] for t, m, _ in a.cliente.publicados if "/aviso/" in t}
     assert enviados
     with redirect_stdout(io.StringIO()):
         b = novo_servidor(tmp_path, banco)
-    enviar(b, hb(12, regiao="FORA_ALCANCE", rssi1=None))
+    enviar(b, hb(16, regiao="FORA_ALCANCE", rssi1=None))
     reenviados = {m["tipo"] for t, m, _ in b.cliente.publicados if "/aviso/" in t}
     assert not (reenviados & enviados)
 
@@ -725,3 +725,13 @@ def test_pausa_pelo_app_so_de_professor_da_turma(s):
         s._processar_pausa_do_app(seg.envelopar(CHAVE_B, de, topico, pedido).encode(), None, topico)
     assert s.recusas.get("SEM PERMISSÃO") == 1
     assert not s.situacao_pausa(TURMA)["emPausa"]
+
+
+def test_relogio_de_quem_esta_fora_tem_escala_propria():
+    """Andar ate a porta e voltar nao encolhe com a escala: na noite comprimida
+    a aula usa escala 50 e o relogio de quem esta fora, escala 12."""
+    from permanencia import Parametros
+    p = Parametros.de_config(CFG)
+    assert round(p.duracao_aula) == 228 and round(p.pausas_da_agenda()[0][0]) == 108
+    assert (p.aviso_1, p.aviso_2, p.orcamento, p.margem_volta) == (50, 65, 75, 25)
+    assert Parametros(escala=50).orcamento == 18      # sem escala_ausencia: igual a antes

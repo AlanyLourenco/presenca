@@ -17,11 +17,25 @@ class Conexao {
   private assinaturas = new Map<string, Set<Ouvinte>>();
   private ouvintesConexao = new Set<OuvinteConexao>();
   private tentando = false;
+  private tentandoDesde = 0;
   conectado = false;
+
+  /**
+   * Reconecta SEM timer. Com a tela apagada o Android congela os setTimeout do
+   * JavaScript: a reconexão agendada não roda e o tempo-limite do paho também não.
+   * A batida do segundo plano chama isto; uma tentativa presa há 15 s recomeça.
+   */
+  garantir() {
+    if (this.cliente) return;
+    if (this.tentando && Date.now() - this.tentandoDesde < 15_000) return;
+    this.tentando = false;
+    this.iniciar();
+  }
 
   private iniciar() {
     if (this.cliente || this.tentando) return;
     this.tentando = true;
+    this.tentandoDesde = Date.now();
     const id = 'presenca-app-' + Math.random().toString(16).slice(2, 10);
     const c = new Paho.Client(BROKER_URL, id);
     c.onConnectionLost = () => {
@@ -38,7 +52,7 @@ class Conexao {
       useSSL: true,                 // TLS: o HiveMQ Cloud não aceita conexão aberta
       userName: MQTT_USUARIO,       // autenticação MQTT do papel "app"
       password: MQTT_SENHA,
-      keepAliveInterval: 30,
+      keepAliveInterval: 60,         // longe das âncoras, com a tela apagada, a batida vem a cada ~30 s
       cleanSession: true,
       timeout: 10,
       onSuccess: () => {

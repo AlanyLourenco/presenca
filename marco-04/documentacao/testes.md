@@ -9,7 +9,7 @@ cd servidor ; python -m pytest testes -v     # servidor: unitários e de funcion
 cd ..\app ; npm test                         # app: unitários (node --test)
 ```
 
-**Servidor:** 142 de 142 passaram.
+**Servidor:** 143 de 143 passaram.
 **App:** 54 de 54 passaram.
 
 Unitários: regra pura, sem rede (`test_permanencia.py`, testes do app). De funcionalidade /
@@ -21,7 +21,7 @@ HTTP de verdade (`test_painel.py`, `test_contas.py`) e o PostgreSQL/TimescaleDB 
 
 | Requisito | Testes |
 |---|---|
-| Regra de permanência (estado e tempo) | 24 |
+| Regra de permanência (estado e tempo) | 25 |
 | Contas de professor e autorização | 20 |
 | Intervalo da aula | 13 |
 | Segurança: identidade e assinatura | 11 |
@@ -120,6 +120,7 @@ HTTP de verdade (`test_painel.py`, `test_contas.py`) e o PostgreSQL/TimescaleDB 
 | `test_marco4.py` | `test_botao_de_intervalo_congela_a_turma_e_avisa_o_celular` | servidor/servidor.py, banco.py, relatorio.py | Intervalo da aula | passou |
 | `test_marco4.py` | `test_intervalo_sem_aula_aberta_nao_faz_nada` | servidor/servidor.py, banco.py, relatorio.py | Intervalo da aula | passou |
 | `test_marco4.py` | `test_pausa_pelo_app_so_de_professor_da_turma` | servidor/servidor.py, banco.py, relatorio.py | Contas de professor e autorização | passou |
+| `test_marco4.py` | `test_relogio_de_quem_esta_fora_tem_escala_propria` | servidor/servidor.py, banco.py, relatorio.py | Regra de permanência (estado e tempo) | passou |
 | `test_painel.py` | `test_sem_login_a_api_recusa_e_a_pagina_manda_entrar` | servidor/api.py, painel/ | Segurança: autenticação e autorização do painel | passou |
 | `test_painel.py` | `test_operacao_fora_da_permissao_e_recusada` | servidor/api.py, painel/ | Segurança: autenticação e autorização do painel | passou |
 | `test_painel.py` | `test_senha_errada_nao_abre_sessao` | servidor/api.py, painel/ | Segurança: autenticação e autorização do painel | passou |
