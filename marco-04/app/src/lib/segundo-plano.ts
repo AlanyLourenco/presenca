@@ -8,7 +8,7 @@
  * Usamos o serviço do expo-location porque é o módulo oficial do Expo. A
  * LOCALIZAÇÃO É DESCARTADA: o callback só serve de relógio (um a cada ~1 s)
  * para medir e mandar o heartbeat. Nenhuma coordenada é lida, guardada ou
- * enviada — GPS continua fora do projeto (CLAUDE.md, "não propor de novo").
+ * enviada — GPS foi rejeitado no projeto (ver marco-04/README.md).
  *
  * O Bluetooth com a tela apagada é tratado em ble.ts (varredura com filtro).
  */

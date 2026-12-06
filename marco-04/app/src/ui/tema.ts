@@ -6,7 +6,6 @@ import { useColorScheme } from 'react-native';
 // tem a SUA tabela (não é o claro invertido): fundo, cartão e bloco interno em três
 // degraus diferentes, cartão com contorno, índigo mais claro para ler no escuro.
 // Contraste conferido: texto e texto suave ≥ 4,5:1 sobre fundo, cartão e bloco.
-// Tabela completa em marco-04/CLAUDE.md.
 const claro = {
   fundo: '#EEF2FF',             // índigo bem claro, liso
   fundoTopo: '#EEF2FF',         // cabeçalho = fundo (sem degradê)
