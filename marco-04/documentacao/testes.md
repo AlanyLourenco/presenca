@@ -1,6 +1,6 @@
 # Testes automatizados — teste, módulo, requisito e resultado
 
-Gerado por `python documentacao/gerar_testes.py` a partir da saída real dos comandos abaixo
+Saída real dos comandos abaixo
 (Windows 10, Python 3.10.11, Node v24.18.0, PostgreSQL 16 +
 TimescaleDB ligado).
 

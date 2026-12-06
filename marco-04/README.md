@@ -109,7 +109,7 @@ lendo o código ou rodando o sistema pelo broker real.
 | a turma ia à rede com campos locais (`papel`, `publicada`) e o servidor a recusava pelo contrato | `mensagemTurma()` monta só os campos do contrato | teste do app contra o JSON Schema (`marco4.test.ts`) | corrigido |
 | `/api/seguranca` mostrava recusas e comandos de todas as turmas a qualquer professor | professor vê só os comandos das turmas dele; das recusas, só quando e o motivo (tópico e detalhe ficam com o administrador) | `test_seguranca_no_painel_professor_ve_so_os_comandos_das_turmas_dele` | corrigido |
 | o Windows (Controle Inteligente de Aplicativos) passou a bloquear a DLL do `psycopg[binary]`: servidor sem banco | o servidor usa a `libpq` do PostgreSQL portátil e o psycopg em Python puro | os 143 testes passam com o banco | corrigido |
-| interface: chips de tema, link "Cadastre-se" e "Remover" horário abaixo de 44 px; interruptores sem nome acessível; "aluno(s)"; nomes cobertos pelos pontos no mapa ao vivo | alvos de 44 px, `accessibilityLabel`, plural de verdade, rótulos do mapa desenhados por último com contorno | revisão na vitrine (app e painel, claro e escuro) | corrigido |
+| interface: chips de tema, link "Cadastre-se" e "Remover" horário abaixo de 44 px; interruptores sem nome acessível; "aluno(s)"; nomes cobertos pelos pontos no mapa ao vivo | alvos de 44 px, `accessibilityLabel`, plural de verdade, rótulos do mapa desenhados por último com contorno | revisão visual das telas (app e painel, claro e escuro) | corrigido |
 | documentação com números antigos (97/41 testes, heartbeat de 5 s, fila de 72, silêncio de 15 s) | README, instalação, manual, testes, uso de IA e artigo atualizados | este README, `documentacao/testes.md` | corrigido |
 
 ---

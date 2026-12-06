@@ -20,3 +20,14 @@ marco-04/GUIA.md
 .claude/
 AGENTS.md
 .impeccable/
+
+# ferramentas de apoio (geradores de PDF/relatório, vitrine de telas): ficam só no computador
+marco-03/documentacao/montar.py
+marco-03/documentacao/fontes/
+marco-03/documentacao/Marco3-Seguranca.html
+marco-04/documentacao/artigo/
+marco-04/documentacao/gerar_testes.py
+marco-04/app/vitrine/
+marco-04/app/metro.config.js
+marco-04/servidor/painel/vitrine.py
+recebidos.log

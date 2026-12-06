@@ -42,7 +42,7 @@ export default function Layout() {
     <SQLiteProvider databaseName="presenca.db" onInit={migrar}>
       <CarregarPreferencias />
       <StatusBar style={escuro ? 'light' : 'dark'} />
-      {/* No navegador (vitrine), a tela tem a largura de um celular. */}
+      {/* No navegador, a tela tem a largura de um celular. */}
       <View style={{ flex: 1, backgroundColor: Platform.OS === 'web' ? (escuro ? '#05070F' : '#DDE2F5') : c.fundo }}>
       <View style={Platform.OS === 'web'
         ? { flex: 1, width: '100%', maxWidth: 430, alignSelf: 'center', overflow: 'hidden' }
