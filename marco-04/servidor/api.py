@@ -268,9 +268,10 @@ def criar_manipulador(srv, acesso):
                 rec, com = srv.banco.recusas_recentes(), srv.banco.comandos_recentes()
                 minhas = contas.turmas(conta)
                 if minhas is not None:
-                    # professor: só os comandos das turmas dele; as recusas (tópico e detalhe
-                    # de mensagens de qualquer turma) ficam com o administrador. A contagem é agregada.
-                    rec = []
+                    # professor: só os comandos das turmas dele; das recusas vê quando e o motivo,
+                    # mas o tópico e o detalhe (podem citar alunos de qualquer turma) ficam com o administrador.
+                    rec = [{"recebido_em": r.get("recebido_em"), "motivo": r.get("motivo"), "detalhe": ""}
+                           for r in (rec or [])]
                     com = [c for c in (com or []) if c.get("turma") in minhas]
                 with srv.trava:
                     contagem = dict(srv.recusas)

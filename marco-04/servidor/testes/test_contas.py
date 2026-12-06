@@ -362,7 +362,9 @@ def test_seguranca_no_painel_professor_ve_so_os_comandos_das_turmas_dele(painel)
     cookie = {"Cookie": cab["Set-Cookie"].split(";")[0]}
     pedir(porta, "POST", "/api/conta/turmas", urlencode({"turma": TURMA}), {**FORM, **cookie})
     d = json.loads(pedir(porta, "GET", "/api/seguranca", cabecalhos=cookie)[2])
-    assert d["recusas"] == []                                   # recusas: só o administrador
+    # recusas: o professor vê quando e o motivo; o tópico e o detalhe (citam o aluno) só o administrador
+    assert [r["motivo"] for r in d["recusas"]] == ["ASSINATURA INVÁLIDA"]
+    assert all(r["detalhe"] == "" and "topico" not in r for r in d["recusas"])
     assert [c["comando_id"] for c in d["comandos"]] == ["c1"]   # nada da turma de outro professor
 
 
